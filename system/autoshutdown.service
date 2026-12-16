@@ -1,0 +1,5 @@
+[Unit]
+Description=Auto shutdown 3 hours after boot
+[Service]
+Type=oneshot
+ExecStart=/sbin/shutdown -h now "Auto shutdown after 3 hours of uptime"

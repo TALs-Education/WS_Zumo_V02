@@ -1,0 +1,22 @@
+# arduino-cli environment on the ZumoPi V02 (reference, 2026-12-16)
+arduino-cli  Version: 1.1.1 Commit: fa6eafcb Date: 2024-11-22T09:31:36Z
+
+ID                  Installed Latest Name
+arduino:avr         1.8.6     1.8.6  Arduino AVR Boards
+arduino:mbed_rp2040 4.2.2     4.2.4  Arduino Mbed OS RP2040 Boards
+
+
+Name                                Installed Available Location Description
+APA102                              3.0.0     -         user     -
+ArduinoJson                         7.3.0     7.3.1     user     A simple and efficient JSON library f...
+Ethernet                            2.0.2     -         user     -
+Firmata                             2.5.9     -         user     -
+Keyboard                            1.0.6     -         user     -
+Pololu3piPlus2040                   0.1.4     -         user     -
+PololuOLED                          2.0.0     -         user     -
+Pushbutton                          2.0.0     -         user     -
+SD                                  1.3.0     -         user     -
+Servo                               1.2.2     -         user     -
+SparkFun Qwiic OLED Arduino Library 1.0.13    -         user     -
+SparkFun VL53L5CX Arduino Library   1.0.3     -         user     -
+

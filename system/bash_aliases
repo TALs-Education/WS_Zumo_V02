@@ -1,0 +1,23 @@
+alias zumoPower="sudo python3 "/home/pi/WS_Zumo/Python/Examples/ReadBattery.py""
+alias zumoJoystick="python3 "/home/pi/WS_Zumo/Python/Examples/JoystickCamera.py""
+alias zumoShutdown="sudo shutdown -h now"
+alias autoShutdownOff="sudo systemctl stop autoshutdown.timer"
+alias autoShutdownState="systemctl status autoshutdown.timer"
+
+# Compile the sketch with the given name using the Arduino RP2040 board
+zumoCompile() {
+    if [ -z "$1" ]; then
+        echo "Usage: zumoCompile <sketch_folder>"
+        return 1
+    fi
+    arduino-cli compile --fqbn arduino:mbed_rp2040:pico "$1"
+}
+
+# Upload the compiled sketch to the board using the specified serial port
+zumoUpload() {
+    if [ -z "$1" ]; then
+        echo "Usage: zumoUpload <sketch_folder>"
+        return 1
+    fi
+    arduino-cli upload -p /dev/ttyACM0 --fqbn arduino:mbed_rp2040:pico "$1"
+}

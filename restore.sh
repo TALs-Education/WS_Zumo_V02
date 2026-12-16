@@ -10,7 +10,9 @@
 #
 #  RESETS THE ENVIRONMENT TO DEFAULT: everything in ~/WS_Zumo that is not
 #  in the repo is ERASED, changed files are overwritten, and the zumoPy venv
-#  is rebuilt. The user must confirm by typing RESTORE.
+#  is rebuilt, ~/.bashrc and ~/.bash_aliases (zumo* commands) are replaced
+#  and the 3-hour auto-shutdown timer is re-installed and enabled.
+#  The user must confirm by typing RESTORE.
 #  (A safety archive of the old workspace is saved in ~/WS_Zumo_backups.)
 #
 #  Options:
@@ -58,7 +60,11 @@ cat <<EOF
       workspace (your own code, logs, recordings) is DELETED
     - default files you changed are OVERWRITTEN
     - the Python venv $VENV is deleted and rebuilt$( [ $REBUILD -eq 0 ] && echo " (skipped: --keep-venv)")
-  A safety archive of the current workspace is saved first in
+    - ~/.bashrc and ~/.bash_aliases are replaced by the defaults
+      (your own aliases/settings there are removed)
+    - the auto-shutdown timer (3 h after boot) is re-installed and
+      enabled from the next boot
+  A safety archive of the current workspace and shell files is saved in
     $BACKUPS
 
 EOF
@@ -90,13 +96,15 @@ git -C "$SRC" log -1 --format='  repo version: %h  %cd  %s' --date=short
 
 # ---- 2. archive the current workspace ------------------------------
 step "2/6 Archiving current workspace"
-if [ -d "$WS" ]; then
+ITEMS=""
+for f in WS_Zumo .bashrc .bash_aliases; do [ -e "$HOME/$f" ] && ITEMS="$ITEMS $f"; done
+if [ -n "$ITEMS" ]; then
   mkdir -p "$BACKUPS"
   ARCH="$BACKUPS/WS_Zumo_$(date +%Y%m%d_%H%M%S).tgz"
-  tar czf "$ARCH" -C "$HOME" --exclude="WS_Zumo/zumoPy" WS_Zumo
-  echo "  saved $ARCH"
+  tar czf "$ARCH" -C "$HOME" --exclude="WS_Zumo/zumoPy" $ITEMS
+  echo "  saved $ARCH ($ITEMS )"
 else
-  echo "  no existing $WS"
+  echo "  nothing to archive"
 fi
 
 # ---- 3. restore workspace files ------------------------------------
@@ -104,6 +112,21 @@ step "3/6 Restoring workspace files"
 mkdir -p "$WS"
 rsync -a --delete --exclude=/zumoPy/ "$SRC/WS_Zumo/" "$WS/"
 echo "  $WS reset to default"
+
+# ---- 3b. shell aliases and auto-shutdown ---------------------------
+step "3b/6 Shell aliases (~/.bashrc, ~/.bash_aliases) and auto-shutdown"
+install -m 644 "$SRC/system/bashrc"       "$HOME/.bashrc"
+install -m 644 "$SRC/system/bash_aliases" "$HOME/.bash_aliases"
+echo "  ~/.bashrc and ~/.bash_aliases restored (zumoPower, zumoJoystick, zumoShutdown,"
+echo "  autoShutdownOff, autoShutdownState, zumoCompile, zumoUpload, zumoRestore)"
+sudo install -m 644 "$SRC/system/autoshutdown.service" /etc/systemd/system/autoshutdown.service
+sudo install -m 644 "$SRC/system/autoshutdown.timer"   /etc/systemd/system/autoshutdown.timer
+sudo systemctl daemon-reload
+# enable only (no --now): OnBootSec counts from boot, so starting it now on a Pi
+# that has been up > 3 h would power it off immediately.
+sudo systemctl enable autoshutdown.timer >/dev/null 2>&1
+echo "  autoshutdown.timer installed + enabled (active from next boot;"
+echo "  this boot: $(systemctl is-active autoshutdown.timer))"
 
 # ---- 4. system (apt) Python packages -------------------------------
 step "4/6 System Python packages"
@@ -144,14 +167,15 @@ for m in numpy cv2 picamera2 serial smbus gpiod flask dash dash_daq plotly matpl
   fi
 done
 
-if ! grep -qF "alias zumoRestore=" "$HOME/.bashrc" 2>/dev/null; then
-  { echo ""; echo "# ZumoPi V02: restore workspace + Python env from GitHub"; echo "$ALIAS_LINE"; } >> "$HOME/.bashrc"
+if ! grep -qF "alias zumoRestore=" "$HOME/.bashrc" "$HOME/.bash_aliases" 2>/dev/null; then
+  { echo ""; echo "# ZumoPi V02: reset workspace + Python env to default from GitHub"; echo "$ALIAS_LINE"; } >> "$HOME/.bashrc"
   echo "  added zumoRestore alias to ~/.bashrc"
 fi
 
 echo
 if [ $FAIL -eq 0 ]; then
-  echo "zumoRestore: DONE. Activate with:  source $VENV/bin/activate"
+  echo "zumoRestore: DONE. Open a new terminal (or run: source ~/.bashrc) to load the"
+  echo "aliases and the zumoPy venv."
 else
   echo "zumoRestore: finished with MISSING modules (see above)."; exit 2
 fi

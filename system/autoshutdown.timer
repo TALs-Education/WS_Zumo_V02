@@ -1,0 +1,7 @@
+[Unit]
+Description=Timer to auto shutdown 3 hours after boot
+[Timer]
+OnBootSec=3h
+Persistent=no
+[Install]
+WantedBy=timers.target
