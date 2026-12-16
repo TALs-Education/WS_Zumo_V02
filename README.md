@@ -2,15 +2,11 @@
 ZumoPi V02 Workspace
 
 The default workspace (`/home/pi/WS_Zumo`) and Python environment of the ZumoPi V02 robot
-(Raspberry Pi 5, Raspberry Pi OS / Debian 12 bookworm, Python 3.11).
-Snapshot taken 2026-12-16 from a working robot.
+(Raspberry Pi 5). `main` targets **Raspberry Pi OS Trixie** (Debian 13, Python 3.13) for the next
+semester; this is in development.
 
-## Branches
-
-| Branch | OS | Use |
-|---|---|---|
-| `main` | Raspberry Pi OS Bookworm (Debian 12, Python 3.11) | Robots in use this semester |
-| `trixie` | Raspberry Pi OS Trixie (Debian 13, Python 3.13) | Next semester's image, in development |
+The Bookworm state (Debian 12, Python 3.11, snapshot of a working robot taken 2026-12-16) is the tag
+**`bookworm-2026`**. This semester's robots run from images and do not need this repo.
 
 ## Set up a new Pi (Trixie)
 
@@ -21,7 +17,7 @@ Snapshot taken 2026-12-16 from a working robot.
 2. Boot the Pi, open a terminal on it (or SSH in), and run:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/trixie/setup_zumo.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/setup_zumo.sh)
 ```
 
 The script asks once for the Controllab Wi-Fi key, then runs unattended and logs to `~/zumo_setup.log`. It:

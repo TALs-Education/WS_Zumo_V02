@@ -6,8 +6,8 @@
 #  Run on the Raspberry Pi (as user pi):
 #     zumoRestore                 (alias, installed by this script)
 #  or the first time:
-#     bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/trixie/restore.sh)
-#  (branch "trixie": Raspberry Pi OS Debian 13; branch "main": Bookworm robots)
+#     bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/restore.sh)
+#  (main = Raspberry Pi OS Trixie / Debian 13; the Bookworm state is tag bookworm-2026)
 #
 #  RESETS THE ENVIRONMENT TO DEFAULT: everything in ~/WS_Zumo that is not
 #  in the repo is ERASED, changed files are overwritten, and the zumoPy venv
@@ -24,13 +24,13 @@
 set -euo pipefail
 
 REPO_URL="${ZUMO_REPO:-https://github.com/TALs-Education/WS_Zumo_V02.git}"   # ZUMO_REPO: test override (path/bundle)
-BRANCH="${ZUMO_BRANCH:-trixie}"
+BRANCH="${ZUMO_BRANCH:-main}"
 SRC="$HOME/.zumo_restore/WS_Zumo_V02"      # local clone of the repo
 WS="$HOME/WS_Zumo"                         # the workspace students use
 VENV="$WS/zumoPy"                          # Python venv (uses system site-packages)
 BACKUPS="$HOME/WS_Zumo_backups"
 EMPTY_DIRS="Student"                       # default empty folders inside WS_Zumo
-ALIAS_LINE="alias zumoRestore='bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/trixie/restore.sh)'"
+ALIAS_LINE="alias zumoRestore='bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/restore.sh)'"
 CODENAME=$(. /etc/os-release; echo "${VERSION_CODENAME:-unknown}")
 
 # apt packages that provide the modules used by the examples

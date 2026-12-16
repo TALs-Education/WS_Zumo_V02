@@ -5,5 +5,5 @@
 # arduino-cli
 export PATH="$PATH:$HOME/bin"
 # reset workspace + Python env to default from GitHub
-alias zumoRestore='bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/trixie/restore.sh)'
+alias zumoRestore='bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/restore.sh)'
 # <<< ZumoPi V02 <<<

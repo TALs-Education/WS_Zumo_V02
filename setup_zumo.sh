@@ -2,14 +2,14 @@
 # =====================================================================
 #  setup_zumo.sh - configure a FRESH Raspberry Pi OS Trixie (Debian 13)
 #                  Raspberry Pi 5 as a ZumoPi V02 robot computer.
-#  Source: https://github.com/TALs-Education/WS_Zumo_V02  (branch: trixie)
+#  Source: https://github.com/TALs-Education/WS_Zumo_V02  (branch: main)
 #
 #  Before running: flash Raspberry Pi OS (64-bit, Trixie) with Raspberry
 #  Pi Imager and set in its OS customisation: hostname, user "pi",
 #  Wi-Fi Controllab_223 (or Controllab), country IL, SSH enabled.
 #
 #  Run on the Pi, as user pi, in a terminal (it asks for the Wi-Fi key):
-#     bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/trixie/setup_zumo.sh)
+#     bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/setup_zumo.sh)
 #
 #  What it does (safe to run again):
 #    1. apt full-upgrade + the software the lab uses (camera, OpenCV, serial,
@@ -33,7 +33,7 @@
 set -uo pipefail
 
 REPO_URL="https://github.com/TALs-Education/WS_Zumo_V02.git"
-BRANCH="${ZUMO_BRANCH:-trixie}"
+BRANCH="${ZUMO_BRANCH:-main}"
 DEV_REPO="$HOME/WS_Zumo_V02"           # git working copy (edit + push from here)
 BIN="$HOME/bin"
 CLI="$BIN/arduino-cli"
