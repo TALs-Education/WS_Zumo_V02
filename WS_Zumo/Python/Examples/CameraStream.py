@@ -1,20 +1,21 @@
 #!/usr/bin/python3
-# Camera stream + joystick teleoperation (firmware: Arduino/Examples/Teleoperate).
-# Open http://<robot IP>:8500 in a browser. Same layout as JoystickCamera.py, with a plain
-# camera stream (no FPS overlay, full JPEG quality) updated every 500 ms. Also shows the measured
-# wheel speeds and both batteries: the Pi (X1200 UPS) and the Zumo motor battery (Teleoperate.ino).
-# Needs zumo_battery.py in the same folder.
-import threading
+# Camera stream + high resolution capture.
+# Open http://<robot IP>:8500 in a browser.
+#  - Live stream: small, JPEG-compressed frames for a high frame rate (same field of view as
+#    the captures, 16:9).
+#  - Capture buttons: take one still at a higher resolution (1920 x 1080, 1280 x 720 or 640 x 360)
+#    and save it as <name>_<date>_<time>.jpg/.png in the storage folder.
+#    Default folder: ~/WS_Zumo/Captures (created automatically).
+#  - Pi battery gauge (X1200 UPS). Needs zumo_battery.py in the same folder.
+# No Zumo firmware is needed for this example.
 import os
+import re
 import signal
-import serial
+import threading
 import time
-import math
-import json
-import numpy as np
-from collections import deque
-import logging
 import base64
+import logging
+from datetime import datetime
 
 # Suppress Flask/werkzeug HTTP request logging
 logging.getLogger('werkzeug').setLevel(logging.ERROR)
@@ -23,307 +24,205 @@ logging.getLogger('werkzeug').setLevel(logging.ERROR)
 import dash
 import dash_daq as daq
 from dash import html, dcc
-import plotly.graph_objs as go
 
 # Picamera2 and OpenCV imports
 from picamera2 import Picamera2
 import cv2
 
-from zumo_battery import PiBatteryMonitor, zumo_battery_from_msg, battery_text
+from zumo_battery import PiBatteryMonitor, battery_text
 
-# Gauge colours: red below 20 %, yellow below 40 %
+# ---------------------------------------------------------------- settings
+STREAM_SIZE = (768, 432)          # live stream (16:9, same view as the captures)
+STREAM_JPEG_QUALITY = 50          # stronger compression = higher frame rate in the browser
+STREAM_INTERVAL_MS = 100          # browser asks for a new frame every 100 ms (up to 10 fps)
+CAPTURE_JPEG_QUALITY = 95
+DEFAULT_FOLDER = os.path.expanduser("~/WS_Zumo/Captures")
+DEFAULT_NAME = "capture"
+# Capture settings: one button per resolution (width, height), all 16:9 like the stream
+CAPTURE_SETTINGS = [
+    ("fhd", "Full HD 1920 x 1080", (1920, 1080)),
+    ("hd",  "HD 1280 x 720",       (1280, 720)),
+    ("sd",  "640 x 360",           (640, 360)),
+]
 GAUGE_COLORS = {"gradient": False, "ranges": {"#d62728": [0, 20], "#ffbf00": [20, 40], "#2ca02c": [40, 100]}}
 
-# Wheel speed meters (mm/s). Joystick commands reach about +/-283 mm/s (200 * sqrt(2)).
-SPEED_RANGE = 400
-LEFT_COLOR, RIGHT_COLOR = "#1f77b4", "#ff7f0e"   # same colours as the vL / vR plot traces
 
-class ZumoApp:
-    def __init__(self, serial_port, external_stylesheets):
-        # Open the serial port with the proper baud rate.
-        self.ser = serial.Serial(serial_port, 115200)
-        self.zumo_angle = 0
-        self.zumo_speed = 0
-        self.closing_event = threading.Event()
-        self.transmit_thread = threading.Thread(target=self.transmit_data)
-        self.receive_thread = threading.Thread(target=self.receive_data)
-        self.lock = threading.Lock()
-        self.last_messages = []
+class CameraApp:
+    def __init__(self, external_stylesheets):
+        os.makedirs(DEFAULT_FOLDER, exist_ok=True)
 
-        # Limit plot data to the last 100 measurements.
-        self.received_values = deque(maxlen=100)
-
-        # Batteries: the Pi's is read in a background thread, the Zumo's comes in its messages
-        self.pi_battery = PiBatteryMonitor(period=2.0)
-        self.zumo_battery = (None, None)   # (volts, percent)
-
-        # Wheel speeds (mm/s): measured by the Zumo (vL, vR) and commanded by the joystick
-        self.wheel_speeds = (0.0, 0.0)
-        self.wheel_commands = (0.0, 0.0)
-
-        # Initialize Picamera2 with reduced resolution (480x360).
+        # Camera: a small stream configuration; captures switch to a still mode briefly.
         self.picam2 = Picamera2()
-        preview_config = self.picam2.create_preview_configuration({"format": "RGB888", "size": (480, 360)})
-        self.picam2.configure(preview_config)
+        self.stream_config = self.picam2.create_video_configuration(
+            main={"format": "RGB888", "size": STREAM_SIZE})
+        self.picam2.configure(self.stream_config)
         self.picam2.start()
+        self.enable_autofocus()
+        self.camera_lock = threading.Lock()                       # stream and capture share the camera
+
+        self.last_frame_time = time.time()
+        self.fps = 0.0
+        self.closing_event = threading.Event()
+
+        self.pi_battery = PiBatteryMonitor(period=2.0)
 
         self.app = dash.Dash(__name__, external_stylesheets=external_stylesheets)
         self.create_layout()
 
-        self.file = open('recorded_messages.txt', 'a')
+    def enable_autofocus(self):
+        """Continuous autofocus on cameras that have it (Camera Module 3)."""
+        try:
+            from libcamera import controls
+            self.picam2.set_controls({"AfMode": controls.AfModeEnum.Continuous})
+        except Exception:
+            pass   # fixed-focus camera
 
     def start(self):
-        self.transmit_thread.start()
-        self.receive_thread.start()
         self.pi_battery.start()
         self.app.run(port=8500, host='0.0.0.0', debug=False, use_reloader=False)
 
-    def transmit_data(self):
-        while not self.closing_event.is_set() and self.ser.isOpen:
-            with self.lock:
-                # Compute joystick components based on current angle and force.
-                joy_y = math.sin(math.radians(self.zumo_angle)) * self.zumo_speed * 200
-                joy_x = math.cos(math.radians(self.zumo_angle)) * self.zumo_speed * 200
-
-            # Simple mixing: left = joy_y + joy_x, right = joy_y - joy_x.
-            left_velocity = joy_y + joy_x
-            right_velocity = joy_y - joy_x
-            with self.lock:
-                self.wheel_commands = (left_velocity, right_velocity)
-
-            # Pack velocities into JSON using keys 'vl' and 'vr'
-            command = {"vl": left_velocity, "vr": right_velocity}
-            msg = json.dumps(command) + "\n"
-            self.ser.write(msg.encode('ascii'))
-            time.sleep(0.1)
-
-    def receive_data(self):
-        while not self.closing_event.is_set() and self.ser.isOpen:
-            if self.ser.in_waiting > 0:
-                c = self.ser.readline().decode("ascii", errors="replace").strip()
-                with self.lock:
-                    self.last_messages.append(c)
-                    if len(self.last_messages) > 10:
-                        self.last_messages.pop(0)
-                    try:
-                        msg = json.loads(c)
-                        bat = zumo_battery_from_msg(msg)
-                        if bat[0] is not None:
-                            self.zumo_battery = bat
-                        if "vL" in msg and "vR" in msg:
-                            self.wheel_speeds = (float(msg["vL"]), float(msg["vR"]))
-                    except (ValueError, AttributeError, TypeError):
-                        pass
-                self.file.write(c + "\n")
-            else:
-                time.sleep(0.05)
-
+    # ------------------------------------------------------------ layout
     def create_layout(self):
-        # 2 x 2 grid (same layout as JoystickCamera.py):
-        #   top row    = camera feed            | joystick (centred)
-        #   bottom row = 2 x 2 meters           | wheel speed plot
-        #                (Pi battery | Zumo battery, left | right motor speed)
-        # The top row is as tall as the camera image, so the top of the plot is on the same
-        # horizontal line as the bottom of the camera feed. The bottom row is as tall as the
-        # meters, so the plot ends on the same line as the speed meters.
-        cell = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
-        row = {'display': 'flex', 'alignItems': 'center'}
-        value_text = {'textAlign': 'center', 'fontSize': '13px', 'fontWeight': 'bold'}
-        meter_style = {'height': '150px'}
+        label = {'fontSize': '13px', 'fontWeight': 'bold', 'marginTop': '10px'}
+        field = {'width': '100%', 'boxSizing': 'border-box'}
+        button = {'width': '100%', 'marginBottom': '6px', 'padding': '0', 'height': '38px'}
+        capture_buttons = [html.Button(text, id=f"capture-{key}", n_clicks=0, style=button)
+                           for key, text, _ in CAPTURE_SETTINGS]
+
         self.app.layout = html.Div([
             html.Button("Close", id="close-button", style={'width': '100%'}),
             html.Div([
-                # Top left: camera feed (keeps its 4:3 shape, at most 450 px high)
-                html.Img(id="live-image", style={'display': 'block', 'width': '100%', 'maxHeight': '450px',
-                                                 'objectFit': 'contain', 'objectPosition': 'center bottom',
-                                                 'aspectRatio': '4 / 3'}),
-                # Top right: joystick, centred in its cell
+                # Left: live stream
                 html.Div([
-                    daq.Joystick(id='my-joystick', angle=0, size=210),
-                    html.Div(id='joystick-output', style={'display': 'none'}),   # angle/force (hidden)
-                ], style={'display': 'flex', 'justifyContent': 'center', 'alignItems': 'center'}),
-                # Bottom left: meters
+                    html.Img(id="live-image", style={'display': 'block', 'width': '100%',
+                                                     'aspectRatio': '16 / 9', 'objectFit': 'contain',
+                                                     'background': '#000'}),
+                    html.Div(id='stream-info', style={'fontSize': '12px', 'color': '#666', 'marginTop': '4px'}),
+                ], style={'flex': '2', 'minWidth': '0'}),
+                # Right: Pi battery + capture controls + last capture
                 html.Div([
                     html.Div([
-                        html.Div([
-                            daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
-                                      units='%', showCurrentValue=False, size=110, color=GAUGE_COLORS),
-                            html.Div(id='pi-battery-text', style=value_text),
-                        ], style=cell),
-                        html.Div([
-                            daq.Gauge(id='zumo-battery-gauge', label='Zumo battery', min=0, max=100, value=0,
-                                      units='%', showCurrentValue=False, size=110, color=GAUGE_COLORS),
-                            html.Div(id='zumo-battery-text', style=value_text),
-                        ], style=cell),
-                    ], style=row),
-                    html.Div([
-                        html.Div([
-                            dcc.Graph(id='left-speed-meter', config={'displayModeBar': False}, style=meter_style,
-                                      figure=self.speed_meter_figure("Left motor", 0, 0, LEFT_COLOR)),
-                        ], style=cell),
-                        html.Div([
-                            dcc.Graph(id='right-speed-meter', config={'displayModeBar': False}, style=meter_style,
-                                      figure=self.speed_meter_figure("Right motor", 0, 0, RIGHT_COLOR)),
-                        ], style=cell),
-                    ], style=row),
-                ]),
-                # Bottom right: wheel speed plot. Top edge = bottom edge of the camera feed; it fills
-                # its cell (absolute position) so the meters alone set the bottom row's height and
-                # the plot ends on the same line as the speed meters.
-                html.Div([
-                    dcc.Graph(id='live-plot', style={'position': 'absolute', 'top': '0', 'bottom': '0',
-                                                     'left': '0', 'right': '0'}),
-                ], style={'position': 'relative', 'minHeight': '0'}),
-            ], style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gridTemplateRows': 'auto auto'}),
-            # Update interval (500 ms)
-            dcc.Interval(id='interval-component', interval=500, n_intervals=0),
+                        daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
+                                  units='%', showCurrentValue=False, size=130, color=GAUGE_COLORS),
+                        html.Div(id='pi-battery-text', style={'textAlign': 'center', 'fontSize': '13px',
+                                                              'fontWeight': 'bold'}),
+                    ], style={'textAlign': 'center'}),
+                    html.Div("Image name", style=label),
+                    dcc.Input(id='capture-name', type='text', value=DEFAULT_NAME, debounce=True, style=field),
+                    html.Div("Storage folder", style=label),
+                    dcc.Input(id='capture-folder', type='text', value=DEFAULT_FOLDER, debounce=True, style=field),
+                    html.Div("Format", style=label),
+                    dcc.RadioItems(id='capture-format', options=[{'label': ' JPG', 'value': 'jpg'},
+                                                                 {'label': ' PNG (no compression, larger)', 'value': 'png'}],
+                                   value='jpg', inline=True, style={'fontSize': '13px'}),
+                    html.Div("Capture", style=label),
+                    html.Div(capture_buttons),
+                    html.Div(id='capture-status', style={'fontSize': '12px', 'marginTop': '6px',
+                                                         'wordBreak': 'break-all'}),
+                    html.Img(id='capture-thumb', style={'width': '100%', 'marginTop': '6px'}),
+                ], style={'flex': '1', 'minWidth': '0', 'padding': '0 10px'}),
+            ], style={'display': 'flex', 'alignItems': 'flex-start', 'marginTop': '6px'}),
+            dcc.Interval(id='stream-interval', interval=STREAM_INTERVAL_MS, n_intervals=0),
             dcc.Interval(id='battery-interval', interval=1000, n_intervals=0),
             html.Div(id='hidden-div', style={'display': 'none'})
         ])
 
         self.app.callback(
-            [dash.dependencies.Output('pi-battery-gauge', 'value'),
-             dash.dependencies.Output('pi-battery-text', 'children'),
-             dash.dependencies.Output('zumo-battery-gauge', 'value'),
-             dash.dependencies.Output('zumo-battery-text', 'children')],
-            [dash.dependencies.Input('battery-interval', 'n_intervals')]
-        )(self.update_batteries)
-
-        self.app.callback(
-            [dash.dependencies.Output('left-speed-meter', 'figure'),
-             dash.dependencies.Output('right-speed-meter', 'figure')],
-            [dash.dependencies.Input('interval-component', 'n_intervals')]
-        )(self.update_speed_meters)
-
-        self.app.callback(
-            dash.dependencies.Output('joystick-output', 'children'),
-            [dash.dependencies.Input('my-joystick', 'angle'),
-             dash.dependencies.Input('my-joystick', 'force')]
-        )(self.update_joystick)
-
-        # Callback to update the live camera stream image.
-        self.app.callback(
-            dash.dependencies.Output('live-image', 'src'),
-            [dash.dependencies.Input('interval-component', 'n_intervals')]
+            [dash.dependencies.Output('live-image', 'src'),
+             dash.dependencies.Output('stream-info', 'children')],
+            [dash.dependencies.Input('stream-interval', 'n_intervals')]
         )(self.update_image)
 
         self.app.callback(
-            dash.dependencies.Output('live-plot', 'figure'),
-            [dash.dependencies.Input('interval-component', 'n_intervals')]
-        )(self.update_plot)
+            [dash.dependencies.Output('pi-battery-gauge', 'value'),
+             dash.dependencies.Output('pi-battery-text', 'children')],
+            [dash.dependencies.Input('battery-interval', 'n_intervals')]
+        )(self.update_battery)
+
+        self.app.callback(
+            [dash.dependencies.Output('capture-status', 'children'),
+             dash.dependencies.Output('capture-thumb', 'src')],
+            [dash.dependencies.Input(f"capture-{key}", 'n_clicks') for key, _, _ in CAPTURE_SETTINGS],
+            [dash.dependencies.State('capture-name', 'value'),
+             dash.dependencies.State('capture-folder', 'value'),
+             dash.dependencies.State('capture-format', 'value')],
+            prevent_initial_call=True
+        )(self.capture)
 
         self.app.callback(
             dash.dependencies.Output('hidden-div', 'children'),
             [dash.dependencies.Input('close-button', 'n_clicks')]
         )(self.close_button_clicked)
 
-    def update_joystick(self, angle, force):
-        with self.lock:
-            self.zumo_angle = angle if isinstance(angle, (int, float)) else 0
-            self.zumo_speed = force if isinstance(force, (int, float)) else 0
-        return [f'Angle is {angle}', html.Br(), f'Force is {force}']
-
-    def update_batteries(self, _):
-        pi = self.pi_battery.latest
-        with self.lock:
-            zumo_v, zumo_pct = self.zumo_battery
-        pi_text = battery_text(pi["voltage"], pi["percent"], pi["external_power"])
-        zumo_text = battery_text(zumo_v, zumo_pct) if zumo_v is not None \
-            else "no data (needs the new Teleoperate firmware)"
-        return pi["percent"] or 0, pi_text, zumo_pct or 0, zumo_text
-
-    @staticmethod
-    def speed_meter_figure(name, v, cmd, color):
-        """Wheel speed meter: the coloured line marks the measured speed on a scale centred
-        on 0 (grey half = reverse); the big number is the measured speed and the small one
-        under it is measured minus the joystick command."""
-        fig = go.Figure(go.Indicator(
-            mode="gauge+number+delta",
-            value=v,
-            number={'font': {'size': 18, 'color': color}, 'valueformat': '.0f'},
-            delta={'reference': cmd, 'valueformat': '.0f', 'suffix': " vs cmd", 'font': {'size': 10},
-                   'increasing': {'color': '#555'}, 'decreasing': {'color': '#555'}},
-            title={'text': name + " (mm/s)", 'font': {'size': 13}},
-            gauge={
-                'axis': {'range': [-SPEED_RANGE, SPEED_RANGE], 'tickvals': [-400, -200, 0, 200, 400]},
-                'bar': {'color': 'rgba(0,0,0,0)'},          # no fill from the minimum
-                'steps': [{'range': [-SPEED_RANGE, 0], 'color': '#eeeeee'},
-                          {'range': [0, SPEED_RANGE], 'color': '#f7f9fc'}],
-                'threshold': {'line': {'color': color, 'width': 5}, 'thickness': 1.0,
-                              'value': max(-SPEED_RANGE, min(SPEED_RANGE, v))},
-            }))
-        fig.update_layout(margin={'l': 30, 'r': 30, 't': 45, 'b': 8}, paper_bgcolor='white')
-        return fig
-
-    def update_speed_meters(self, _):
-        """Measured wheel speeds from the Zumo, compared with the joystick command."""
+    # ------------------------------------------------------------ callbacks
+    def update_image(self, _):
         if self.closing_event.is_set():
             raise dash.exceptions.PreventUpdate
-        with self.lock:
-            (v_left, v_right), (c_left, c_right) = self.wheel_speeds, self.wheel_commands
-        return (self.speed_meter_figure("Left motor", v_left, c_left, LEFT_COLOR),
-                self.speed_meter_figure("Right motor", v_right, c_right, RIGHT_COLOR))
-
-    def update_image(self, n_intervals):
-        if self.closing_event.is_set():
-            raise dash.exceptions.PreventUpdate
-        # Capture a frame from the camera.
-        frame = self.picam2.capture_array()
-        # Encode the frame as JPEG.
-        ret, buffer = cv2.imencode('.jpg', frame)
+        with self.camera_lock:
+            frame = self.picam2.capture_array()
+        now = time.time()
+        dt = now - self.last_frame_time
+        self.last_frame_time = now
+        if dt > 0:
+            self.fps = 0.8 * self.fps + 0.2 / dt          # smoothed frames per second
+        ret, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, STREAM_JPEG_QUALITY])
         if not ret:
-            return dash.no_update
-        jpg_as_text = base64.b64encode(buffer).decode('utf-8')
-        return "data:image/jpeg;base64,{}".format(jpg_as_text)
+            return dash.no_update, dash.no_update
+        src = "data:image/jpeg;base64," + base64.b64encode(buffer).decode('utf-8')
+        info = (f"Stream {frame.shape[1]} x {frame.shape[0]}, JPEG quality {STREAM_JPEG_QUALITY}, "
+                f"{len(buffer) / 1024:.0f} kB/frame, {self.fps:.1f} fps")
+        return src, info
 
-    def update_plot(self, n_intervals):
-        if self.closing_event.is_set():
+    def update_battery(self, _):
+        pi = self.pi_battery.latest
+        return pi["percent"] or 0, battery_text(pi["voltage"], pi["percent"], pi["external_power"])
+
+    def capture(self, *args):
+        """Take one still at the resolution of the button that was pressed and save it."""
+        name, folder, fmt = args[-3:]
+        trigger = dash.callback_context.triggered[0]['prop_id'].split('.')[0]   # e.g. "capture-full"
+        key = trigger.replace("capture-", "")
+        setting = {k: (text, size) for k, text, size in CAPTURE_SETTINGS}.get(key)
+        if setting is None:
             raise dash.exceptions.PreventUpdate
+        size = setting[1]
 
+        # File name: only letters, digits, - and _ ; plus date and time so nothing is overwritten
+        safe_name = re.sub(r'[^A-Za-z0-9_-]+', '_', (name or DEFAULT_NAME).strip()) or DEFAULT_NAME
+        folder = os.path.expanduser((folder or DEFAULT_FOLDER).strip())
         try:
-            with self.lock:
-                last_messages = self.last_messages.copy()
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            return html.Span(f"Cannot use folder {folder}: {e}", style={'color': '#d62728'}), dash.no_update
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(folder, f"{safe_name}_{stamp}.{fmt}")
 
-            if last_messages:
-                try:
-                    data_msg = json.loads(last_messages[-1])
-                    values = [data_msg.get("vL", 0), data_msg.get("vR", 0)]
-                except Exception:
-                    try:
-                        values = list(map(float, last_messages[-1].split(',')))
-                    except Exception:
-                        values = [0, 0]
-                self.received_values.append(values)
+        # Switch to a still configuration, take the picture, and return to the stream
+        t0 = time.time()
+        still_config = self.picam2.create_still_configuration(main={"format": "RGB888", "size": tuple(size)})
+        with self.camera_lock:
+            frame = self.picam2.switch_mode_and_capture_array(still_config)
+        params = [cv2.IMWRITE_JPEG_QUALITY, CAPTURE_JPEG_QUALITY] if fmt == 'jpg' else []
+        if not cv2.imwrite(path, frame, params):
+            return html.Span(f"Could not write {path}", style={'color': '#d62728'}), dash.no_update
+        took = time.time() - t0
 
-            if self.received_values:
-                data = np.array(self.received_values).T
-                variable_names = ["vL", "vR"]
-                traces = [
-                    go.Scatter(
-                        x=list(range(len(data[0]))),
-                        y=data[i],
-                        mode='lines',
-                        name=variable_names[i] if i < len(variable_names) else f'value{i+1}'
-                    ) for i in range(len(data))
-                ]
-                layout = go.Layout(
-                    xaxis=dict(range=[0, len(data[0])]),
-                    yaxis=dict(range=[min(min(d) for d in data), max(max(d) for d in data)]),
-                    margin={'l': 50, 'r': 20, 't': 20, 'b': 40}
-                )
-            else:
-                traces = []
-                layout = go.Layout(margin={'l': 50, 'r': 20, 't': 20, 'b': 40})
-            return {'data': traces, 'layout': layout}
-        except Exception as e:
-            logging.error("Error in update_plot: %s", e)
-            return {'data': [], 'layout': go.Layout(title='Live Plot Error')}
+        # Small preview of what was saved
+        thumb = cv2.resize(frame, (384, int(384 * frame.shape[0] / frame.shape[1])))
+        ok, tbuf = cv2.imencode('.jpg', thumb, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        thumb_src = "data:image/jpeg;base64," + base64.b64encode(tbuf).decode('utf-8') if ok else dash.no_update
+        status = html.Div([
+            html.B("Saved: "), path, html.Br(),
+            f"{frame.shape[1]} x {frame.shape[0]}, {os.path.getsize(path) / 1e6:.1f} MB, {took:.1f} s",
+        ], style={'color': '#2ca02c'})
+        return status, thumb_src
 
+    # ------------------------------------------------------------ closing
     def close(self):
         self.closing_event.set()
         self.pi_battery.stop()
-        self.file.close()
-        self.picam2.stop()
+        with self.camera_lock:
+            self.picam2.stop()
 
     def close_button_clicked(self, n_clicks):
         if n_clicks is not None and n_clicks > 0:
@@ -335,16 +234,16 @@ class ZumoApp:
         # Werkzeug >= 2.1 has no shutdown hook: stop like Ctrl+C (handled in main())
         os.kill(os.getpid(), signal.SIGINT)
 
+
 def main():
     external_stylesheets = ['https://codepen.io/chriddyp/pen/bWLwgP.css']
-    serial_port = '/dev/ttyAMA10'
-    zumo_app = ZumoApp(serial_port, external_stylesheets)
-
+    camera_app = CameraApp(external_stylesheets)
     try:
-        zumo_app.start()
+        camera_app.start()
     except KeyboardInterrupt:
         print("Ctrl+C detected, stopping the application.")
-        zumo_app.close()
+        camera_app.close()
+
 
 if __name__ == "__main__":
     main()

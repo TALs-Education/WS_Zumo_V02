@@ -29,7 +29,7 @@ SRC="$HOME/.zumo_restore/WS_Zumo_V02"      # local clone of the repo
 WS="$HOME/WS_Zumo"                         # the workspace students use
 VENV="$WS/zumoPy"                          # Python venv (uses system site-packages)
 BACKUPS="$HOME/WS_Zumo_backups"
-EMPTY_DIRS="Student"                       # default empty folders inside WS_Zumo
+EMPTY_DIRS="Student Captures"              # default empty folders inside WS_Zumo (Captures: CameraStream.py)
 ALIAS_LINE="alias zumoRestore='bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/restore.sh)'"
 CODENAME=$(. /etc/os-release; echo "${VERSION_CODENAME:-unknown}")
 
