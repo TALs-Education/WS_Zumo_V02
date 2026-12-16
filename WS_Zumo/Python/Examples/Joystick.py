@@ -116,11 +116,15 @@ class ZumoApp:
         #   left  = 2 x 2 meters:  Pi battery       | Zumo motor battery
         #                          left motor speed | right motor speed
         #   right = joystick on top, wheel speed plot below
-        half = {'flex': '1', 'minWidth': '0'}
+        # Both halves have the same height and end on the same line: the debug box (left)
+        # and the plot (right) stretch to fill whatever height is left.
+        PAGE_HEIGHT = '640px'
+        half = {'flex': '1', 'minWidth': '0', 'height': PAGE_HEIGHT,
+                'display': 'flex', 'flexDirection': 'column'}
         cell = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
         row = {'display': 'flex', 'alignItems': 'center'}
         value_text = {'textAlign': 'center', 'fontSize': '14px', 'fontWeight': 'bold'}
-        meter_style = {'height': '250px'}
+        meter_style = {'height': '190px'}
         self.app.layout = html.Div([
             html.Button("Close", id="close-button", style={'width': '100%'}),
             html.Div([
@@ -129,12 +133,12 @@ class ZumoApp:
                     html.Div([
                         html.Div([
                             daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
-                                      units='%', showCurrentValue=False, size=170, color=GAUGE_COLORS),
+                                      units='%', showCurrentValue=False, size=160, color=GAUGE_COLORS),
                             html.Div(id='pi-battery-text', style=value_text),
                         ], style=cell),
                         html.Div([
                             daq.Gauge(id='zumo-battery-gauge', label='Zumo motor battery', min=0, max=100, value=0,
-                                      units='%', showCurrentValue=False, size=170, color=GAUGE_COLORS),
+                                      units='%', showCurrentValue=False, size=160, color=GAUGE_COLORS),
                             html.Div(id='zumo-battery-text', style=value_text),
                         ], style=cell),
                     ], style=row),
@@ -153,17 +157,20 @@ class ZumoApp:
                         html.Div("Debug - last messages from the Zumo",
                                  style={'fontSize': '12px', 'fontWeight': 'bold', 'color': '#555'}),
                         html.Div(id='incoming-messages'),
-                    ], style={'margin': '4px 20px', 'padding': '6px 10px', 'border': '1px solid #ddd',
-                              'borderRadius': '4px', 'background': '#fafafa', 'fontFamily': 'monospace',
-                              'fontSize': '12px', 'color': '#333', 'height': '110px', 'overflow': 'hidden'}),
+                    ], style={'flex': '1', 'minHeight': '0', 'margin': '6px 20px 0 20px', 'padding': '6px 10px',
+                              'border': '1px solid #ddd', 'borderRadius': '4px', 'background': '#fafafa',
+                              'fontFamily': 'monospace', 'fontSize': '12px', 'color': '#333',
+                              'overflow': 'hidden'}),
                 ], style=half),
-                # Right half: joystick + plot
+                # Right half: joystick + plot (the plot takes the remaining height)
                 html.Div([
                     html.Div([
-                        daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=250),
+                        daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=230),
                         html.Div(id='joystick-output', style={'marginTop': '6px'}),
                     ], style={'textAlign': 'center'}),
-                    dcc.Graph(id='live-plot', style={'height': '300px'}),
+                    html.Div([
+                        dcc.Graph(id='live-plot', style={'height': '100%'}),
+                    ], style={'flex': '1', 'minHeight': '0'}),
                 ], style=half),
             ], style={'display': 'flex', 'alignItems': 'flex-start'}),
             dcc.Interval(id='interval-component', interval=0.1*1000, n_intervals=0),
@@ -263,7 +270,7 @@ class ZumoApp:
             last_messages = self.last_messages.copy()
         if not last_messages:
             return html.Div("(no messages yet - is Teleoperate running on the Zumo?)")
-        return [html.Div(m, style={'wordBreak': 'break-all', 'marginBottom': '3px'}) for m in last_messages[-3:]]
+        return [html.Div(m, style={'wordBreak': 'break-all', 'marginBottom': '3px'}) for m in last_messages]
 
     def update_plot(self, n_intervals):
         if self.closing_event.is_set():
