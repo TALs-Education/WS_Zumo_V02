@@ -1,0 +1,12 @@
+# zumoPy venv packages for Raspberry Pi OS Trixie (Debian 13, Python 3.13).
+# The venv uses --system-site-packages: numpy, OpenCV, picamera2, pyserial, smbus,
+# gpiod, evdev and flask come from apt (see restore.sh APT_PKGS).
+# restore.sh pins numpy to the system version, so pip can never replace it
+# (a pip numpy breaks the apt OpenCV / picamera2 builds).
+#
+# Unpinned until the first tested install on Trixie; then freeze the tested
+# versions into requirements_trixie.lock (restore.sh prefers the .lock file).
+dash
+dash-daq
+plotly
+matplotlib

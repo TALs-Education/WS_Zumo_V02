@@ -6,7 +6,8 @@
 #  Run on the Raspberry Pi (as user pi):
 #     zumoRestore                 (alias, installed by this script)
 #  or the first time:
-#     bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/restore.sh)
+#     bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/trixie/restore.sh)
+#  (branch "trixie": Raspberry Pi OS Debian 13; branch "main": Bookworm robots)
 #
 #  RESETS THE ENVIRONMENT TO DEFAULT: everything in ~/WS_Zumo that is not
 #  in the repo is ERASED, changed files are overwritten, and the zumoPy venv
@@ -23,17 +24,18 @@
 set -euo pipefail
 
 REPO_URL="${ZUMO_REPO:-https://github.com/TALs-Education/WS_Zumo_V02.git}"   # ZUMO_REPO: test override (path/bundle)
-BRANCH="${ZUMO_BRANCH:-main}"
+BRANCH="${ZUMO_BRANCH:-trixie}"
 SRC="$HOME/.zumo_restore/WS_Zumo_V02"      # local clone of the repo
 WS="$HOME/WS_Zumo"                         # the workspace students use
 VENV="$WS/zumoPy"                          # Python venv (uses system site-packages)
 BACKUPS="$HOME/WS_Zumo_backups"
 EMPTY_DIRS="Student"                       # default empty folders inside WS_Zumo
-ALIAS_LINE="alias zumoRestore='bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/restore.sh)'"
+ALIAS_LINE="alias zumoRestore='bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/trixie/restore.sh)'"
+CODENAME=$(. /etc/os-release; echo "${VERSION_CODENAME:-unknown}")
 
 # apt packages that provide the modules used by the examples
 APT_PKGS="python3-venv python3-pip python3-picamera2 python3-libcamera python3-opencv python3-numpy \
-python3-flask python3-serial python3-smbus python3-smbus2 python3-libgpiod rsync git"
+python3-flask python3-serial python3-smbus python3-smbus2 python3-libgpiod python3-evdev i2c-tools rsync git"
 
 REBUILD=1; DO_APT=1; YES=0
 for a in "$@"; do
@@ -123,7 +125,8 @@ echo "  $WS reset to default"
 
 # ---- 3b. shell aliases and auto-shutdown ---------------------------
 step "3b/6 Shell aliases (~/.bashrc, ~/.bash_aliases) and auto-shutdown"
-install -m 644 "$SRC/system/bashrc"       "$HOME/.bashrc"
+# ~/.bashrc = this OS's default (/etc/skel) + the ZumoPi block
+{ cat /etc/skel/.bashrc; cat "$SRC/system/bashrc_zumo"; } > "$HOME/.bashrc"
 install -m 644 "$SRC/system/bash_aliases" "$HOME/.bash_aliases"
 echo "  ~/.bashrc and ~/.bash_aliases restored (zumoPower, zumoJoystick, zumoShutdown,"
 echo "  autoShutdownOff, autoShutdownState, zumoCompile, zumoUpload, zumoRestore)"
@@ -180,7 +183,17 @@ if [ $REBUILD -eq 1 ] || ! "$VENV/bin/python" -c "import sys" >/dev/null 2>&1; t
   echo "  created new venv"
 fi
 "$VENV/bin/python" -m pip install --upgrade pip >/dev/null 2>&1 || true
-"$VENV/bin/python" -m pip install -r "$SRC/python_env/requirements_venv.txt"
+# requirements for this OS: tested lock file first, then the unpinned list, then the Bookworm one
+REQ=""
+for f in "requirements_${CODENAME}.lock" "requirements_${CODENAME}.txt" "requirements_venv.txt"; do
+  [ -f "$SRC/python_env/$f" ] && { REQ="$SRC/python_env/$f"; break; }
+done
+# never let pip replace the system numpy: apt OpenCV and picamera2 are built against it
+SYS_NUMPY=$(/usr/bin/python3 -c 'import numpy; print(numpy.__version__)' 2>/dev/null || true)
+CONSTRAINTS=$(mktemp); [ -n "$SYS_NUMPY" ] && echo "numpy==$SYS_NUMPY" > "$CONSTRAINTS"
+echo "  requirements: $(basename "$REQ")   numpy pinned to system $SYS_NUMPY"
+"$VENV/bin/python" -m pip install -r "$REQ" -c "$CONSTRAINTS"
+rm -f "$CONSTRAINTS"
 
 # ---- 6. verify + alias ---------------------------------------------
 step "6/6 Verifying"
@@ -193,7 +206,7 @@ for m in numpy cv2 picamera2 serial smbus gpiod flask dash dash_daq plotly matpl
   fi
 done
 
-if ! grep -qF "alias zumoRestore=" "$HOME/.bashrc" "$HOME/.bash_aliases" 2>/dev/null; then
+if ! grep -qF "alias zumoRestore=" "$HOME/.bashrc" "$HOME/.bash_aliases" 2>/dev/null; then   # (normally in bashrc_zumo)
   { echo ""; echo "# ZumoPi V02: reset workspace + Python env to default from GitHub"; echo "$ALIAS_LINE"; } >> "$HOME/.bashrc"
   echo "  added zumoRestore alias to ~/.bashrc"
 fi

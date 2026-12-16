@@ -5,6 +5,36 @@ The default workspace (`/home/pi/WS_Zumo`) and Python environment of the ZumoPi 
 (Raspberry Pi 5, Raspberry Pi OS / Debian 12 bookworm, Python 3.11).
 Snapshot taken 2026-12-16 from a working robot.
 
+## Branches
+
+| Branch | OS | Use |
+|---|---|---|
+| `main` | Raspberry Pi OS Bookworm (Debian 12, Python 3.11) | Robots in use this semester |
+| `trixie` | Raspberry Pi OS Trixie (Debian 13, Python 3.13) | Next semester's image, in development |
+
+## Set up a new Pi (Trixie)
+
+1. Flash **Raspberry Pi OS (64-bit)** (Trixie) with Raspberry Pi Imager. In its OS customisation, set:
+   - the hostname and user `pi`
+   - Wi-Fi `Controllab_223` (or `Controllab`) and country `IL`
+   - SSH enabled
+2. Boot the Pi, open a terminal on it (or SSH in), and run:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/trixie/setup_zumo.sh)
+```
+
+The script asks once for the Controllab Wi-Fi key, then runs unattended and logs to `~/zumo_setup.log`. It:
+- runs a system upgrade and installs the lab software: camera, OpenCV, serial, I2C/GPIO, git, gh
+- sets up the Pi: I2C, SPI, UART0 on, serial console off, VNC on, Wi-Fi country
+- creates the access Wi-Fi profiles on wlan0, following the Dual Wi-Fi guide
+- installs arduino-cli, the RP2040 board package, the libraries (including Pololu3piPlus2040) and Arduino IDE 1.8.19 (`--no-ide` skips the IDE)
+- clones this repo to `~/WS_Zumo_V02`, a git working copy for editing and pushing
+- builds `~/WS_Zumo` with the zumoPy venv, aliases, auto-shutdown and network guard by running `restore.sh`
+- checks the camera, battery gauge, UART link, Python imports and an Arduino compile
+
+Reboot once when it finishes. To push changes from the Pi, run `gh auth login` first.
+
 ## Reset a Pi to the default environment
 
 > **Warning:** a restore **erases all user data in `~/WS_Zumo`**. Your own files are deleted,
