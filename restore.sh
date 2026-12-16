@@ -22,8 +22,8 @@
 # =====================================================================
 set -euo pipefail
 
-REPO_URL="https://github.com/TALs-Education/WS_Zumo_V02.git"
-BRANCH="main"
+REPO_URL="${ZUMO_REPO:-https://github.com/TALs-Education/WS_Zumo_V02.git}"   # ZUMO_REPO: test override (path/bundle)
+BRANCH="${ZUMO_BRANCH:-main}"
 SRC="$HOME/.zumo_restore/WS_Zumo_V02"      # local clone of the repo
 WS="$HOME/WS_Zumo"                         # the workspace students use
 VENV="$WS/zumoPy"                          # Python venv (uses system site-packages)
@@ -86,6 +86,9 @@ fi
 
 # ---- 1. get the repo -----------------------------------------------
 step "1/6 Fetching repository"
+if [ -d "$SRC/.git" ] && [ "$(git -C "$SRC" remote get-url origin 2>/dev/null)" != "$REPO_URL" ]; then
+  rm -rf "$SRC"      # source changed (e.g. test bundle -> GitHub): start clean
+fi
 if [ -d "$SRC/.git" ]; then
   git -C "$SRC" fetch --depth 1 origin "$BRANCH"
   git -C "$SRC" reset --hard "origin/$BRANCH"
