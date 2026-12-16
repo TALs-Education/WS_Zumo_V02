@@ -165,9 +165,9 @@ class ZumoApp:
                 # Right half: joystick + plot (the plot takes the remaining height)
                 html.Div([
                     html.Div([
-                        daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=210),
-                        html.Div(id='joystick-output', style={'marginTop': '6px'}),
-                    ], style={'textAlign': 'center'}),
+                        daq.Joystick(id='my-joystick', angle=0, size=210),
+                        html.Div(id='joystick-output', style={'display': 'none'}),   # angle/force (hidden)
+                    ], style={'display': 'flex', 'justifyContent': 'center', 'padding': '10px 0'}),
                     html.Div([
                         dcc.Graph(id='live-plot', style={'height': '100%'}),
                     ], style={'flex': '1', 'minHeight': '0'}),
