@@ -28,6 +28,7 @@ SRC="$HOME/.zumo_restore/WS_Zumo_V02"      # local clone of the repo
 WS="$HOME/WS_Zumo"                         # the workspace students use
 VENV="$WS/zumoPy"                          # Python venv (uses system site-packages)
 BACKUPS="$HOME/WS_Zumo_backups"
+EMPTY_DIRS="Student"                       # default empty folders inside WS_Zumo
 ALIAS_LINE="alias zumoRestore='bash <(curl -fsSL https://raw.githubusercontent.com/TALs-Education/WS_Zumo_V02/main/restore.sh)'"
 
 # apt packages that provide the modules used by the examples
@@ -116,6 +117,8 @@ fi
 step "3/6 Restoring workspace files"
 mkdir -p "$WS"
 rsync -a --delete --exclude=/zumoPy/ "$SRC/WS_Zumo/" "$WS/"
+# empty default folders (git does not store empty folders)
+for d in $EMPTY_DIRS; do mkdir -p "$WS/$d"; done
 echo "  $WS reset to default"
 
 # ---- 3b. shell aliases and auto-shutdown ---------------------------

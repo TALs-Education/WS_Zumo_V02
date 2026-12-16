@@ -1,4 +1,4 @@
-# WS_Zumo_V02
+﻿# WS_Zumo_V02
 ZumoPi V02 Workspace
 
 The default workspace (`/home/pi/WS_Zumo`) and Python environment of the ZumoPi V02 robot
@@ -74,7 +74,7 @@ afterwards.
 
 | Path | |
 |---|---|
-| `WS_Zumo/` | Arduino examples, Python examples and demonstrations, Student folder, .vscode |
+| `WS_Zumo/` | Arduino examples, Python examples and demonstrations, .vscode. The empty `Student/` folder is created by `restore.sh`, because git does not store empty folders |
 | `python_env/requirements_venv.txt` | Packages installed inside the zumoPy venv (`pip freeze --local`) |
 | `python_env/requirements_full.txt` | Every package the venv sees, including system site-packages |
 | `python_env/apt_python3_packages.txt` | Versions of the apt `python3-*` packages |
