@@ -94,7 +94,7 @@ class ZumoApp:
                 c = self.ser.readline().decode("ascii", errors="replace").strip()
                 with self.lock:
                     self.last_messages.append(c)
-                    if len(self.last_messages) > 3:
+                    if len(self.last_messages) > 5:
                         self.last_messages.pop(0)
                     try:
                         msg = json.loads(c)
@@ -148,6 +148,14 @@ class ZumoApp:
                                       figure=self.speed_meter_figure("Right motor", 0, 0, RIGHT_COLOR)),
                         ], style=cell),
                     ], style=row),
+                    # Debug: last raw messages from the Zumo
+                    html.Div([
+                        html.Div("Debug - last messages from the Zumo",
+                                 style={'fontSize': '12px', 'fontWeight': 'bold', 'color': '#555'}),
+                        html.Div(id='incoming-messages'),
+                    ], style={'margin': '4px 20px', 'padding': '6px 10px', 'border': '1px solid #ddd',
+                              'borderRadius': '4px', 'background': '#fafafa', 'fontFamily': 'monospace',
+                              'fontSize': '12px', 'color': '#333', 'height': '110px', 'overflow': 'hidden'}),
                 ], style=half),
                 # Right half: joystick + plot
                 html.Div([
@@ -160,8 +168,14 @@ class ZumoApp:
             ], style={'display': 'flex', 'alignItems': 'flex-start'}),
             dcc.Interval(id='interval-component', interval=0.1*1000, n_intervals=0),
             dcc.Interval(id='battery-interval', interval=1000, n_intervals=0),
+            dcc.Interval(id='debug-interval', interval=500, n_intervals=0),
             html.Div(id='hidden-div', style={'display': 'none'})
         ])
+
+        self.app.callback(
+            dash.dependencies.Output('incoming-messages', 'children'),
+            [dash.dependencies.Input('debug-interval', 'n_intervals')]
+        )(self.update_incoming_messages)
 
         self.app.callback(
             [dash.dependencies.Output('pi-battery-gauge', 'value'),
@@ -242,6 +256,14 @@ class ZumoApp:
             (v_left, v_right), (c_left, c_right) = self.wheel_speeds, self.wheel_commands
         return (self.speed_meter_figure("Left motor", v_left, c_left, LEFT_COLOR),
                 self.speed_meter_figure("Right motor", v_right, c_right, RIGHT_COLOR))
+
+    def update_incoming_messages(self, _):
+        """Debug box: the last raw messages received from the Zumo, newest at the bottom."""
+        with self.lock:
+            last_messages = self.last_messages.copy()
+        if not last_messages:
+            return html.Div("(no messages yet - is Teleoperate running on the Zumo?)")
+        return [html.Div(m, style={'wordBreak': 'break-all', 'marginBottom': '3px'}) for m in last_messages[-3:]]
 
     def update_plot(self, n_intervals):
         if self.closing_event.is_set():
