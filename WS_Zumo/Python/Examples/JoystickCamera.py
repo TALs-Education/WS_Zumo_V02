@@ -126,9 +126,8 @@ class ZumoApp:
         #   bottom row = 2 x 2 meters           | wheel speed plot
         #                (Pi battery | Zumo battery, left | right motor speed)
         # The top row is as tall as the camera image, so the top of the plot is on the same
-        # horizontal line as the bottom of the camera feed. The bottom row fills the rest,
-        # so both columns also end on the same line.
-        PAGE_HEIGHT = '780px'   # fits a 900 px high browser window without scrolling
+        # horizontal line as the bottom of the camera feed. The bottom row is as tall as the
+        # meters, so the plot ends on the same line as the speed meters.
         cell = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
         row = {'display': 'flex', 'alignItems': 'center'}
         value_text = {'textAlign': 'center', 'fontSize': '13px', 'fontWeight': 'bold'}
@@ -170,12 +169,14 @@ class ZumoApp:
                         ], style=cell),
                     ], style=row),
                 ]),
-                # Bottom right: wheel speed plot (top edge = bottom edge of the camera feed)
+                # Bottom right: wheel speed plot. Top edge = bottom edge of the camera feed; it fills
+                # its cell (absolute position) so the meters alone set the bottom row's height and
+                # the plot ends on the same line as the speed meters.
                 html.Div([
-                    dcc.Graph(id='live-plot', style={'height': '100%'}),
-                ], style={'minHeight': '0'}),
-            ], style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gridTemplateRows': 'auto 1fr',
-                      'height': PAGE_HEIGHT}),
+                    dcc.Graph(id='live-plot', style={'position': 'absolute', 'top': '0', 'bottom': '0',
+                                                     'left': '0', 'right': '0'}),
+                ], style={'position': 'relative', 'minHeight': '0'}),
+            ], style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gridTemplateRows': 'auto auto'}),
             # Update interval set to 100 ms.
             dcc.Interval(id='interval-component', interval=100, n_intervals=0),
             dcc.Interval(id='battery-interval', interval=1000, n_intervals=0),
