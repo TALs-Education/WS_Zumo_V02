@@ -219,7 +219,7 @@ class ZumoApp:
         func()
 
 def main():
-    external_stylesheets = ['https://codepen.io/chriddyp/pen/bWLwgP.css']
+    external_stylesheets = []   # stylesheet comes from the local assets/ folder (bWLwgP.css): no internet needed
     serial_port = '/dev/ttyAMA10'
     zumo_app = ZumoApp(serial_port, external_stylesheets)
     try:

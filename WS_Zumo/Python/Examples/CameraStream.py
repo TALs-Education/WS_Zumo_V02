@@ -239,7 +239,7 @@ class CameraApp:
 
 
 def main():
-    external_stylesheets = ['https://codepen.io/chriddyp/pen/bWLwgP.css']
+    external_stylesheets = []   # stylesheet comes from the local assets/ folder (bWLwgP.css): no internet needed
     camera_app = CameraApp(external_stylesheets)
     try:
         camera_app.start()

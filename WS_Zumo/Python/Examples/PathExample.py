@@ -223,7 +223,7 @@ class RobotApp:
 
 
 def main():
-    external_stylesheets = ['https://codepen.io/chriddyp/pen/bWLwgP.css']
+    external_stylesheets = []   # stylesheet comes from the local assets/ folder (bWLwgP.css): no internet needed
     # Update this port for your platform. Example: '/dev/ttyAMA10' on Raspberry Pi
     serial_port = '/dev/ttyAMA10'
     robot_app = RobotApp(serial_port, external_stylesheets)
