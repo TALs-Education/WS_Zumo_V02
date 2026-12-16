@@ -94,7 +94,7 @@ class ZumoApp:
                 c = self.ser.readline().decode("ascii", errors="replace").strip()
                 with self.lock:
                     self.last_messages.append(c)
-                    if len(self.last_messages) > 5:
+                    if len(self.last_messages) > 10:
                         self.last_messages.pop(0)
                     try:
                         msg = json.loads(c)
@@ -118,7 +118,7 @@ class ZumoApp:
         #   right = joystick on top, wheel speed plot below
         # Both halves have the same height and end on the same line: the debug box (left)
         # and the plot (right) stretch to fill whatever height is left.
-        PAGE_HEIGHT = '640px'
+        PAGE_HEIGHT = '780px'   # fits a 900 px high browser window without scrolling
         half = {'flex': '1', 'minWidth': '0', 'height': PAGE_HEIGHT,
                 'display': 'flex', 'flexDirection': 'column'}
         cell = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
@@ -165,7 +165,7 @@ class ZumoApp:
                 # Right half: joystick + plot (the plot takes the remaining height)
                 html.Div([
                     html.Div([
-                        daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=230),
+                        daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=210),
                         html.Div(id='joystick-output', style={'marginTop': '6px'}),
                     ], style={'textAlign': 'center'}),
                     html.Div([
@@ -240,8 +240,8 @@ class ZumoApp:
         fig = go.Figure(go.Indicator(
             mode="gauge+number+delta",
             value=v,
-            number={'font': {'size': 24, 'color': color}, 'valueformat': '.0f'},
-            delta={'reference': cmd, 'valueformat': '.0f', 'suffix': " vs cmd",
+            number={'font': {'size': 20, 'color': color}, 'valueformat': '.0f'},
+            delta={'reference': cmd, 'valueformat': '.0f', 'suffix': " vs cmd", 'font': {'size': 11},
                    'increasing': {'color': '#555'}, 'decreasing': {'color': '#555'}},
             title={'text': name + " (mm/s)", 'font': {'size': 15}},
             gauge={
@@ -265,12 +265,12 @@ class ZumoApp:
                 self.speed_meter_figure("Right motor", v_right, c_right, RIGHT_COLOR))
 
     def update_incoming_messages(self, _):
-        """Debug box: the last raw messages received from the Zumo, newest at the bottom."""
+        """Debug box: the last raw messages received from the Zumo, newest at the top."""
         with self.lock:
             last_messages = self.last_messages.copy()
         if not last_messages:
             return html.Div("(no messages yet - is Teleoperate running on the Zumo?)")
-        return [html.Div(m, style={'wordBreak': 'break-all', 'marginBottom': '3px'}) for m in last_messages]
+        return [html.Div(m, style={'wordBreak': 'break-all', 'marginBottom': '3px'}) for m in reversed(last_messages)]
 
     def update_plot(self, n_intervals):
         if self.closing_event.is_set():
