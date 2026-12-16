@@ -171,7 +171,7 @@ class ZumoApp:
                     html.Div([
                         daq.Joystick(id='my-joystick', angle=0, size=210),
                         html.Div(id='joystick-output', style={'display': 'none'}),   # angle/force (hidden)
-                    ], style={'display': 'flex', 'justifyContent': 'center', 'padding': '10px 0'}),
+                    ], style={'display': 'flex', 'justifyContent': 'center', 'padding': '30px 0 10px 0'}),
                     html.Div([
                         dcc.Graph(id='live-plot', style={'height': '100%'}),
                     ], style={'flex': '1', 'minHeight': '0'}),
@@ -324,11 +324,11 @@ class ZumoApp:
                 layout = go.Layout(
                     xaxis=dict(range=[0, len(data[0])]),
                     yaxis=dict(range=[min(min(d) for d in data), max(max(d) for d in data)]),
-                    title='Wheel speeds (mm/s)'
+                    margin={'l': 50, 'r': 20, 't': 20, 'b': 40}
                 )
             else:
                 traces = []
-                layout = go.Layout(title='Wheel speeds (mm/s)')
+                layout = go.Layout(margin={'l': 50, 'r': 20, 't': 20, 'b': 40})
             return {'data': traces, 'layout': layout}
         except Exception as e:
             logging.error("Error in update_plot: %s", e)
