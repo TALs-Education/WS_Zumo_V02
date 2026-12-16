@@ -1,5 +1,10 @@
 #!/usr/bin/python3
+# Camera stream + joystick teleoperation (firmware: Arduino/Examples/Teleoperate).
+# Open http://<robot IP>:8500 in a browser. Also shows both batteries: the Pi (X1200 UPS)
+# and the Zumo motor battery (sent by Teleoperate.ino). Needs zumo_battery.py in the same folder.
 import threading
+import os
+import signal
 import serial
 import time
 import math
@@ -18,7 +23,11 @@ import dash_daq as daq
 from dash import html
 from dash import dcc
 import plotly.graph_objs as go
-from flask import request
+
+from zumo_battery import PiBatteryMonitor, zumo_battery_from_msg, battery_text
+
+# Gauge colours: red below 20 %, yellow below 40 %
+GAUGE_COLORS = {"gradient": False, "ranges": {"#d62728": [0, 20], "#ffbf00": [20, 40], "#2ca02c": [40, 100]}}
 
 # Picamera2 and OpenCV imports
 from picamera2 import Picamera2
@@ -45,6 +54,10 @@ class ZumoApp:
         self.picam2.configure(preview_config)
         self.picam2.start()
 
+        # Batteries: the Pi's is read in a background thread, the Zumo's comes in its messages
+        self.pi_battery = PiBatteryMonitor(period=2.0)
+        self.zumo_battery = (None, None)   # (volts, percent)
+
         self.app = dash.Dash(__name__, external_stylesheets=external_stylesheets)
         self.create_layout()
 
@@ -53,7 +66,8 @@ class ZumoApp:
     def start(self):
         self.transmit_thread.start()
         self.receive_thread.start()
-        self.app.run_server(port=8500, host='0.0.0.0', debug=False, use_reloader=False)
+        self.pi_battery.start()
+        self.app.run(port=8500, host='0.0.0.0', debug=False, use_reloader=False)
 
     def transmit_data(self):
         while not self.closing_event.is_set() and self.ser.isOpen:
@@ -77,11 +91,17 @@ class ZumoApp:
     def receive_data(self):
         while not self.closing_event.is_set() and self.ser.isOpen:
             if self.ser.in_waiting > 0:
-                c = self.ser.readline().decode("ascii").strip()
+                c = self.ser.readline().decode("ascii", errors="replace").strip()
                 with self.lock:
                     self.last_messages.append(c)
                     if len(self.last_messages) > 3:
                         self.last_messages.pop(0)
+                    try:
+                        bat = zumo_battery_from_msg(json.loads(c))
+                        if bat[0] is not None:
+                            self.zumo_battery = bat
+                    except (ValueError, AttributeError):
+                        pass
                 # Console messages commented out:
                 # print("Received:", c)
                 self.file.write(c + "\n")
@@ -100,14 +120,38 @@ class ZumoApp:
                 # Right: Joystick control.
                 html.Div([
                     daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=250),
-                    html.Div(id='joystick-output', style={'marginTop': '10px'})
+                    html.Div(id='joystick-output', style={'marginTop': '10px'}),
+                    # Battery panel: Pi (X1200 UPS) and Zumo motor battery
+                    html.Div([
+                        html.Div([
+                            daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
+                                      units='%', showCurrentValue=False, size=130, color=GAUGE_COLORS),
+                            html.Div(id='pi-battery-text',
+                                     style={'textAlign': 'center', 'fontSize': '14px', 'fontWeight': 'bold'}),
+                        ], style={'flex': '1'}),
+                        html.Div([
+                            daq.Gauge(id='zumo-battery-gauge', label='Zumo motor battery', min=0, max=100, value=0,
+                                      units='%', showCurrentValue=False, size=130, color=GAUGE_COLORS),
+                            html.Div(id='zumo-battery-text',
+                                     style={'textAlign': 'center', 'fontSize': '14px', 'fontWeight': 'bold'}),
+                        ], style={'flex': '1'}),
+                    ], style={'display': 'flex', 'marginTop': '10px'}),
                 ], style={'flex': '1', 'padding': '10px'}),
             ], style={'display': 'flex', 'justify-content': 'center', 'align-items': 'center'}),
             dcc.Graph(id='live-plot'),
             # Update interval (500ms)
             dcc.Interval(id='interval-component', interval=500, n_intervals=0),
+            dcc.Interval(id='battery-interval', interval=1000, n_intervals=0),
             html.Div(id='hidden-div', style={'display': 'none'})
         ])
+
+        self.app.callback(
+            [dash.dependencies.Output('pi-battery-gauge', 'value'),
+             dash.dependencies.Output('pi-battery-text', 'children'),
+             dash.dependencies.Output('zumo-battery-gauge', 'value'),
+             dash.dependencies.Output('zumo-battery-text', 'children')],
+            [dash.dependencies.Input('battery-interval', 'n_intervals')]
+        )(self.update_batteries)
 
         self.app.callback(
             dash.dependencies.Output('joystick-output', 'children'),
@@ -136,6 +180,15 @@ class ZumoApp:
             self.zumo_angle = angle if isinstance(angle, (int, float)) else 0
             self.zumo_speed = force if isinstance(force, (int, float)) else 0
         return [f'Angle is {angle}', html.Br(), f'Force is {force}']
+
+    def update_batteries(self, _):
+        pi = self.pi_battery.latest
+        with self.lock:
+            zumo_v, zumo_pct = self.zumo_battery
+        pi_text = battery_text(pi["voltage"], pi["percent"], pi["external_power"])
+        zumo_text = battery_text(zumo_v, zumo_pct) if zumo_v is not None \
+            else "no data (needs the new Teleoperate firmware)"
+        return pi["percent"] or 0, pi_text, zumo_pct or 0, zumo_text
 
     def update_image(self, n_intervals):
         # Capture a frame from the camera.
@@ -187,8 +240,9 @@ class ZumoApp:
             layout = go.Layout(title='Live Plot of Incoming Messages')
         return {'data': traces, 'layout': layout}
 
-    def close(self): 
+    def close(self):
         self.closing_event.set()
+        self.pi_battery.stop()
         self.file.close()
         self.picam2.stop()
 
@@ -199,10 +253,8 @@ class ZumoApp:
             self.stop()
 
     def stop(self):
-        func = request.environ.get('werkzeug.server.shutdown')
-        if func is None:
-            raise RuntimeError('Not running with the Werkzeug Server')
-        func()
+        # Werkzeug >= 2.1 has no shutdown hook: stop like Ctrl+C (handled in main())
+        os.kill(os.getpid(), signal.SIGINT)
 
 def main():
     external_stylesheets = ['https://codepen.io/chriddyp/pen/bWLwgP.css']
