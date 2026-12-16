@@ -29,6 +29,10 @@ from zumo_battery import PiBatteryMonitor, zumo_battery_from_msg, battery_text
 # Gauge colours: red below 20 %, yellow below 40 %
 GAUGE_COLORS = {"gradient": False, "ranges": {"#d62728": [0, 20], "#ffbf00": [20, 40], "#2ca02c": [40, 100]}}
 
+# Wheel speed meters (mm/s). Joystick commands reach about +/-283 mm/s (200 * sqrt(2)).
+SPEED_RANGE = 400
+LEFT_COLOR, RIGHT_COLOR = "#1f77b4", "#ff7f0e"   # same colours as the vL / vR plot traces
+
 class ZumoApp:
     def __init__(self, serial_port, external_stylesheets):
         # Open the serial port with the proper baud rate.
@@ -46,6 +50,10 @@ class ZumoApp:
         # Batteries: the Pi's is read in a background thread, the Zumo's comes in its messages
         self.pi_battery = PiBatteryMonitor(period=2.0)
         self.zumo_battery = (None, None)   # (volts, percent)
+
+        # Wheel speeds (mm/s): measured by the Zumo (vL, vR) and commanded by the joystick
+        self.wheel_speeds = (0.0, 0.0)
+        self.wheel_commands = (0.0, 0.0)
 
         self.app = dash.Dash(__name__, external_stylesheets=external_stylesheets)
         self.create_layout()
@@ -69,6 +77,8 @@ class ZumoApp:
             # Simple mixing: left = joy_y + joy_x, right = joy_y - joy_x.
             left_velocity = joy_y + joy_x
             right_velocity = joy_y - joy_x
+            with self.lock:
+                self.wheel_commands = (left_velocity, right_velocity)
 
             # Pack velocities into JSON using keys 'vl' and 'vr'
             command = {"vl": left_velocity, "vr": right_velocity}
@@ -87,10 +97,13 @@ class ZumoApp:
                     if len(self.last_messages) > 3:
                         self.last_messages.pop(0)
                     try:
-                        bat = zumo_battery_from_msg(json.loads(c))
+                        msg = json.loads(c)
+                        bat = zumo_battery_from_msg(msg)
                         if bat[0] is not None:
                             self.zumo_battery = bat
-                    except (ValueError, AttributeError):
+                        if "vL" in msg and "vR" in msg:
+                            self.wheel_speeds = (float(msg["vL"]), float(msg["vR"]))
+                    except (ValueError, AttributeError, TypeError):
                         pass
                 # Commented out console message for received data
                 # print("Received:", c)
@@ -99,35 +112,46 @@ class ZumoApp:
                 time.sleep(0.05)
 
     def create_layout(self):
+        # Symmetric layout, same column widths in both rows (side : centre : side = 1 : 2 : 1)
+        #   Pi battery        | joystick   | Zumo motor battery
+        #   left motor meter  | live plot  | right motor meter
+        side = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
+        centre = {'flex': '2', 'minWidth': '0', 'textAlign': 'center'}
+        row = {'display': 'flex', 'alignItems': 'center'}
+        value_text = {'textAlign': 'center', 'fontSize': '14px', 'fontWeight': 'bold'}
         self.app.layout = html.Div([
             html.Button("Close", id="close-button", style={'width': '100%'}),
+            # Top row: batteries on both sides of the joystick
             html.Div([
                 html.Div([
+                    daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
+                              units='%', showCurrentValue=False, size=170, color=GAUGE_COLORS),
+                    html.Div(id='pi-battery-text', style=value_text),
+                ], style=side),
+                html.Div([
                     daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=250),
-                ], style={'flex': '1'}),
+                    html.Div(id='joystick-output', style={'marginTop': '6px'}),
+                ], style=centre),
                 html.Div([
-                    html.Div(id='joystick-output'),
-                    html.Div(id='incoming-messages', style={'marginTop': '10px'}),
-                ], style={'flex': '1'}),
-                # Battery panel: Pi (X1200 UPS) and Zumo motor battery
+                    daq.Gauge(id='zumo-battery-gauge', label='Zumo motor battery', min=0, max=100, value=0,
+                              units='%', showCurrentValue=False, size=170, color=GAUGE_COLORS),
+                    html.Div(id='zumo-battery-text', style=value_text),
+                ], style=side),
+            ], style=row),
+            # Bottom row: measured wheel speeds on both sides of the live plot
+            html.Div([
                 html.Div([
-                    html.Div([
-                        daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
-                                  units='%', showCurrentValue=False, size=140, color=GAUGE_COLORS),
-                        html.Div(id='pi-battery-text', style={'textAlign': 'center', 'fontSize': '14px', 'fontWeight': 'bold'}),
-                    ], style={'flex': '1'}),
-                    html.Div([
-                        daq.Gauge(id='zumo-battery-gauge', label='Zumo motor battery', min=0, max=100, value=0,
-                                  units='%', showCurrentValue=False, size=140, color=GAUGE_COLORS),
-                        html.Div(id='zumo-battery-text', style={'textAlign': 'center', 'fontSize': '14px', 'fontWeight': 'bold'}),
-                    ], style={'flex': '1'}),
-                ], style={'flex': '1', 'display': 'flex'}),
-            ], style={
-                'display': 'flex',
-                'justify-content': 'center',
-                'align-items': 'center',
-            }),
-            dcc.Graph(id='live-plot'),
+                    dcc.Graph(id='left-speed-meter', config={'displayModeBar': False}, style={'height': '260px'},
+                              figure=self.speed_meter_figure("Left motor", 0, 0, LEFT_COLOR)),
+                ], style=side),
+                html.Div([
+                    dcc.Graph(id='live-plot', style={'height': '320px'}),
+                ], style=centre),
+                html.Div([
+                    dcc.Graph(id='right-speed-meter', config={'displayModeBar': False}, style={'height': '260px'},
+                              figure=self.speed_meter_figure("Right motor", 0, 0, RIGHT_COLOR)),
+                ], style=side),
+            ], style=row),
             dcc.Interval(id='interval-component', interval=0.1*1000, n_intervals=0),
             dcc.Interval(id='battery-interval', interval=1000, n_intervals=0),
             html.Div(id='hidden-div', style={'display': 'none'})
@@ -142,15 +166,16 @@ class ZumoApp:
         )(self.update_batteries)
 
         self.app.callback(
+            [dash.dependencies.Output('left-speed-meter', 'figure'),
+             dash.dependencies.Output('right-speed-meter', 'figure')],
+            [dash.dependencies.Input('interval-component', 'n_intervals')]
+        )(self.update_speed_meters)
+
+        self.app.callback(
             dash.dependencies.Output('joystick-output', 'children'),
             [dash.dependencies.Input('my-joystick', 'angle'),
              dash.dependencies.Input('my-joystick', 'force')]
         )(self.update_output)
-
-        self.app.callback(
-            dash.dependencies.Output('incoming-messages', 'children'),
-            [dash.dependencies.Input('joystick-output', 'children')]
-        )(self.update_incoming_messages)
 
         self.app.callback(
             dash.dependencies.Output('live-plot', 'figure'),
@@ -180,10 +205,37 @@ class ZumoApp:
             else "no data (needs the new Teleoperate firmware)"
         return pi["percent"] or 0, pi_text, zumo_pct or 0, zumo_text
 
-    def update_incoming_messages(self, _):
+    @staticmethod
+    def speed_meter_figure(name, v, cmd, color):
+        """Wheel speed meter: the coloured line marks the measured speed on a scale centred
+        on 0 (grey half = reverse); the big number is the measured speed and the small one
+        under it is measured minus the joystick command."""
+        fig = go.Figure(go.Indicator(
+            mode="gauge+number+delta",
+            value=v,
+            number={'suffix': " mm/s", 'font': {'size': 22, 'color': color}, 'valueformat': '.0f'},
+            delta={'reference': cmd, 'valueformat': '.0f', 'suffix': " vs cmd",
+                   'increasing': {'color': '#555'}, 'decreasing': {'color': '#555'}},
+            title={'text': name, 'font': {'size': 15}},
+            gauge={
+                'axis': {'range': [-SPEED_RANGE, SPEED_RANGE], 'tickvals': [-400, -200, 0, 200, 400]},
+                'bar': {'color': 'rgba(0,0,0,0)'},          # no fill from the minimum
+                'steps': [{'range': [-SPEED_RANGE, 0], 'color': '#eeeeee'},
+                          {'range': [0, SPEED_RANGE], 'color': '#f7f9fc'}],
+                'threshold': {'line': {'color': color, 'width': 6}, 'thickness': 1.0,
+                              'value': max(-SPEED_RANGE, min(SPEED_RANGE, v))},
+            }))
+        fig.update_layout(margin={'l': 45, 'r': 45, 't': 50, 'b': 10}, paper_bgcolor='white')
+        return fig
+
+    def update_speed_meters(self, _):
+        """Measured wheel speeds from the Zumo, compared with the joystick command."""
+        if self.closing_event.is_set():
+            raise dash.exceptions.PreventUpdate
         with self.lock:
-            last_messages = self.last_messages.copy()
-        return html.Div([html.P(message) for message in last_messages])
+            (v_left, v_right), (c_left, c_right) = self.wheel_speeds, self.wheel_commands
+        return (self.speed_meter_figure("Left motor", v_left, c_left, LEFT_COLOR),
+                self.speed_meter_figure("Right motor", v_right, c_right, RIGHT_COLOR))
 
     def update_plot(self, n_intervals):
         if self.closing_event.is_set():
@@ -221,11 +273,11 @@ class ZumoApp:
             layout = go.Layout(
                 xaxis=dict(range=[0, len(data[0])]),
                 yaxis=dict(range=[min(min(d) for d in data), max(max(d) for d in data)]),
-                title='Live Plot of Incoming Messages'
+                title='Wheel speeds (mm/s)'
             )
         else:
             traces = []
-            layout = go.Layout(title='Live Plot of Incoming Messages')
+            layout = go.Layout(title='Wheel speeds (mm/s)')
         return {'data': traces, 'layout': layout}
 
     def close(self):
