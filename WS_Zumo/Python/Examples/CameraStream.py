@@ -92,14 +92,18 @@ class CameraApp:
         self.app.layout = html.Div([
             html.Button("Close", id="close-button", style={'width': '100%'}),
             html.Div([
-                # Left: live stream
+                # Left: live stream and the last captured image
                 html.Div([
                     html.Img(id="live-image", style={'display': 'block', 'width': '100%',
                                                      'aspectRatio': '16 / 9', 'objectFit': 'contain',
                                                      'background': '#000'}),
                     html.Div(id='stream-info', style={'fontSize': '12px', 'color': '#666', 'marginTop': '4px'}),
+                    # Last captured image, under the stream
+                    html.Div("Last capture", style={'fontSize': '13px', 'fontWeight': 'bold', 'marginTop': '10px'}),
+                    html.Img(id='capture-thumb', style={'display': 'block', 'width': '100%', 'aspectRatio': '16 / 9',
+                                                        'objectFit': 'contain', 'background': '#f2f2f2'}),
                 ], style={'flex': '2', 'minWidth': '0'}),
-                # Right: Pi battery + capture controls + last capture
+                # Right: Pi battery + capture controls
                 html.Div([
                     html.Div([
                         daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
@@ -119,7 +123,6 @@ class CameraApp:
                     html.Div(capture_buttons),
                     html.Div(id='capture-status', style={'fontSize': '12px', 'marginTop': '6px',
                                                          'wordBreak': 'break-all'}),
-                    html.Img(id='capture-thumb', style={'width': '100%', 'marginTop': '6px'}),
                 ], style={'flex': '1', 'minWidth': '0', 'padding': '0 10px'}),
             ], style={'display': 'flex', 'alignItems': 'flex-start', 'marginTop': '6px'}),
             dcc.Interval(id='stream-interval', interval=STREAM_INTERVAL_MS, n_intervals=0),
@@ -208,8 +211,8 @@ class CameraApp:
         took = time.time() - t0
 
         # Small preview of what was saved
-        thumb = cv2.resize(frame, (384, int(384 * frame.shape[0] / frame.shape[1])))
-        ok, tbuf = cv2.imencode('.jpg', thumb, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        thumb = cv2.resize(frame, (768, int(768 * frame.shape[0] / frame.shape[1])))
+        ok, tbuf = cv2.imencode('.jpg', thumb, [cv2.IMWRITE_JPEG_QUALITY, 80])
         thumb_src = "data:image/jpeg;base64," + base64.b64encode(tbuf).decode('utf-8') if ok else dash.no_update
         status = html.Div([
             html.B("Saved: "), path, html.Br(),
