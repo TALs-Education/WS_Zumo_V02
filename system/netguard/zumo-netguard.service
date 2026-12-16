@@ -1,0 +1,9 @@
+[Unit]
+Description=ZumoPi V02 network guard - restore default access Wi-Fi (Controllab / Controllab_223) on wlan0
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/zumo-netguard.sh
+TimeoutStartSec=180

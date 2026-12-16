@@ -46,6 +46,30 @@ What it does:
 
 To get files back from a restore, unpack the safety archive: `tar xzf ~/WS_Zumo_backups/WS_Zumo_<date>.tgz -C /tmp`.
 
+## Network guard (zumo-netguard)
+
+The robots are reached **only** through the built-in Wi-Fi (**wlan0**), which has two default
+profiles: `Controllab` and `Controllab_223`. The Edimax USB adapter (**wlan1**) is the internet
+link, and users may configure it freely.
+
+`zumo-netguard` runs 20 s after boot and then every 10 min. Each run:
+
+1. Restores `Controllab` and `Controllab_223` if they were deleted or changed in any way, and removes renamed copies of them.
+2. Moves any other Wi-Fi profile that could take wlan0 onto wlan1. These profiles are moved, not deleted.
+3. Turns the Wi-Fi radio on and sets wlan0 to managed and autoconnect.
+4. If wlan0 isn't on a default network, rescans and connects to whichever default network is in range.
+
+| | |
+|---|---|
+| Log | `/var/log/zumo-netguard.log` |
+| Run now | `sudo zumo-netguard.sh` |
+| Default profiles | `/etc/zumo-netguard/defaults/`, root-only, **on the Pi only** |
+
+The default profiles contain the Wi-Fi key, so they are not stored in this public repo.
+`zumoRestore` keeps the ones already on the Pi. On a new Pi it captures them from the current
+wlan0 profiles, so connect wlan0 to both networks first, or run `sudo zumo-netguard.sh --capture`
+afterwards.
+
 ## Contents
 
 | Path | |
@@ -57,6 +81,7 @@ To get files back from a restore, unpack the safety archive: `tar xzf ~/WS_Zumo_
 | `python_env/apt_manual_packages.txt`, `apt_all_packages.txt` | Full list of apt packages |
 | `system/bashrc`, `system/bash_aliases` | Default shell files with the zumo commands |
 | `system/autoshutdown.timer`, `.service` | Auto power-off 3 h after boot |
+| `system/netguard/` | `zumo-netguard` script, service and timer (see below) |
 | `python_env/arduino_cli_env.txt` | arduino-cli cores and libraries (reference only, not restored) |
 | `restore.sh` | The restore script |
 | `backup/` | *Local only, not on GitHub*: exact tar copies of the workspace and venv |

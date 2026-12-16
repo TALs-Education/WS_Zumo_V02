@@ -1,0 +1,9 @@
+[Unit]
+Description=Run zumo-netguard at boot and every 10 minutes
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

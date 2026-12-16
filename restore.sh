@@ -64,6 +64,8 @@ cat <<EOF
       (your own aliases/settings there are removed)
     - the auto-shutdown timer (3 h after boot) is re-installed and
       enabled from the next boot
+    - the network guard (wlan0 = Controllab / Controllab_223) is
+      re-installed; wlan1 (Edimax) user settings are kept
   A safety archive of the current workspace and shell files is saved in
     $BACKUPS
 
@@ -127,6 +129,24 @@ sudo systemctl daemon-reload
 sudo systemctl enable autoshutdown.timer >/dev/null 2>&1
 echo "  autoshutdown.timer installed + enabled (active from next boot;"
 echo "  this boot: $(systemctl is-active autoshutdown.timer))"
+
+# network guard: keeps wlan0 on Controllab / Controllab_223 (access network)
+sudo install -m 755 "$SRC/system/netguard/zumo-netguard.sh"      /usr/local/sbin/zumo-netguard.sh
+sudo install -m 644 "$SRC/system/netguard/zumo-netguard.service" /etc/systemd/system/zumo-netguard.service
+sudo install -m 644 "$SRC/system/netguard/zumo-netguard.timer"   /etc/systemd/system/zumo-netguard.timer
+# the default profiles contain the Wi-Fi key, so they are NOT in the (public) repo:
+# keep the ones on the Pi, or capture them from the current working profiles
+if ! sudo test -f /etc/zumo-netguard/defaults/Controllab.nmconnection; then
+  sudo /usr/local/sbin/zumo-netguard.sh --capture
+fi
+sudo systemctl daemon-reload
+sudo systemctl enable --now zumo-netguard.timer >/dev/null 2>&1
+if sudo test -f /etc/zumo-netguard/defaults/Controllab.nmconnection; then
+  echo "  zumo-netguard installed (wlan0 defaults enforced at boot + every 10 min)"
+else
+  echo "  WARNING: zumo-netguard installed but no default Controllab profiles found on this Pi."
+  echo "           Connect wlan0 to Controllab / Controllab_223, then: sudo zumo-netguard.sh --capture"
+fi
 
 # ---- 4. system (apt) Python packages -------------------------------
 step "4/6 System Python packages"
