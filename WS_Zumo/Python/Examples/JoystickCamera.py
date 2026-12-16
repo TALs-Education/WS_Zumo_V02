@@ -121,15 +121,14 @@ class ZumoApp:
                 time.sleep(0.05)
 
     def create_layout(self):
-        # Two halves (same layout as Joystick.py, plus the camera):
-        #   left  = camera on top, then 2 x 2 meters (Pi battery | Zumo battery,
-        #           left motor speed | right motor speed)
-        #   right = joystick on top, wheel speed plot below
-        # Both halves have the same height and end on the same line: the camera image (left)
-        # and the plot (right) stretch to fill whatever height is left.
+        # 2 x 2 grid (same parts as Joystick.py, plus the camera):
+        #   top row    = camera feed            | joystick (centred)
+        #   bottom row = 2 x 2 meters           | wheel speed plot
+        #                (Pi battery | Zumo battery, left | right motor speed)
+        # The top row is as tall as the camera image, so the top of the plot is on the same
+        # horizontal line as the bottom of the camera feed. The bottom row fills the rest,
+        # so both columns also end on the same line.
         PAGE_HEIGHT = '780px'   # fits a 900 px high browser window without scrolling
-        half = {'flex': '1', 'minWidth': '0', 'height': PAGE_HEIGHT,
-                'display': 'flex', 'flexDirection': 'column'}
         cell = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
         row = {'display': 'flex', 'alignItems': 'center'}
         value_text = {'textAlign': 'center', 'fontSize': '13px', 'fontWeight': 'bold'}
@@ -137,12 +136,17 @@ class ZumoApp:
         self.app.layout = html.Div([
             html.Button("Close", id="close-button", style={'width': '100%'}),
             html.Div([
-                # Left half: camera + meters
+                # Top left: camera feed (keeps its 4:3 shape, at most 450 px high)
+                html.Img(id="live-image", style={'display': 'block', 'width': '100%', 'maxHeight': '450px',
+                                                 'objectFit': 'contain', 'objectPosition': 'center bottom',
+                                                 'aspectRatio': '4 / 3'}),
+                # Top right: joystick, centred in its cell
                 html.Div([
-                    html.Div([
-                        html.Img(id="live-image", style={'height': '100%', 'width': '100%',
-                                                         'objectFit': 'contain'}),
-                    ], style={'flex': '1', 'minHeight': '0', 'marginTop': '6px'}),
+                    daq.Joystick(id='my-joystick', angle=0, size=210),
+                    html.Div(id='joystick-output', style={'display': 'none'}),   # angle/force (hidden)
+                ], style={'display': 'flex', 'justifyContent': 'center', 'alignItems': 'center'}),
+                # Bottom left: meters
+                html.Div([
                     html.Div([
                         html.Div([
                             daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
@@ -165,18 +169,13 @@ class ZumoApp:
                                       figure=self.speed_meter_figure("Right motor", 0, 0, RIGHT_COLOR)),
                         ], style=cell),
                     ], style=row),
-                ], style=half),
-                # Right half: joystick + plot (the plot takes the remaining height)
+                ]),
+                # Bottom right: wheel speed plot (top edge = bottom edge of the camera feed)
                 html.Div([
-                    html.Div([
-                        daq.Joystick(id='my-joystick', angle=0, size=210),
-                        html.Div(id='joystick-output', style={'display': 'none'}),   # angle/force (hidden)
-                    ], style={'display': 'flex', 'justifyContent': 'center', 'padding': '30px 0 10px 0'}),
-                    html.Div([
-                        dcc.Graph(id='live-plot', style={'height': '100%'}),
-                    ], style={'flex': '1', 'minHeight': '0'}),
-                ], style=half),
-            ], style={'display': 'flex', 'alignItems': 'flex-start'}),
+                    dcc.Graph(id='live-plot', style={'height': '100%'}),
+                ], style={'minHeight': '0'}),
+            ], style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gridTemplateRows': 'auto 1fr',
+                      'height': PAGE_HEIGHT}),
             # Update interval set to 100 ms.
             dcc.Interval(id='interval-component', interval=100, n_intervals=0),
             dcc.Interval(id='battery-interval', interval=1000, n_intervals=0),
