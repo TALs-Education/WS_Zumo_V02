@@ -112,46 +112,52 @@ class ZumoApp:
                 time.sleep(0.05)
 
     def create_layout(self):
-        # Symmetric layout, same column widths in both rows (side : centre : side = 1 : 2 : 1)
-        #   Pi battery        | joystick   | Zumo motor battery
-        #   left motor meter  | live plot  | right motor meter
-        side = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
-        centre = {'flex': '2', 'minWidth': '0', 'textAlign': 'center'}
+        # Two halves:
+        #   left  = 2 x 2 meters:  Pi battery       | Zumo motor battery
+        #                          left motor speed | right motor speed
+        #   right = joystick on top, wheel speed plot below
+        half = {'flex': '1', 'minWidth': '0'}
+        cell = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
         row = {'display': 'flex', 'alignItems': 'center'}
         value_text = {'textAlign': 'center', 'fontSize': '14px', 'fontWeight': 'bold'}
+        meter_style = {'height': '250px'}
         self.app.layout = html.Div([
             html.Button("Close", id="close-button", style={'width': '100%'}),
-            # Top row: batteries on both sides of the joystick
             html.Div([
+                # Left half: meters
                 html.Div([
-                    daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
-                              units='%', showCurrentValue=False, size=170, color=GAUGE_COLORS),
-                    html.Div(id='pi-battery-text', style=value_text),
-                ], style=side),
+                    html.Div([
+                        html.Div([
+                            daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
+                                      units='%', showCurrentValue=False, size=170, color=GAUGE_COLORS),
+                            html.Div(id='pi-battery-text', style=value_text),
+                        ], style=cell),
+                        html.Div([
+                            daq.Gauge(id='zumo-battery-gauge', label='Zumo motor battery', min=0, max=100, value=0,
+                                      units='%', showCurrentValue=False, size=170, color=GAUGE_COLORS),
+                            html.Div(id='zumo-battery-text', style=value_text),
+                        ], style=cell),
+                    ], style=row),
+                    html.Div([
+                        html.Div([
+                            dcc.Graph(id='left-speed-meter', config={'displayModeBar': False}, style=meter_style,
+                                      figure=self.speed_meter_figure("Left motor", 0, 0, LEFT_COLOR)),
+                        ], style=cell),
+                        html.Div([
+                            dcc.Graph(id='right-speed-meter', config={'displayModeBar': False}, style=meter_style,
+                                      figure=self.speed_meter_figure("Right motor", 0, 0, RIGHT_COLOR)),
+                        ], style=cell),
+                    ], style=row),
+                ], style=half),
+                # Right half: joystick + plot
                 html.Div([
-                    daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=250),
-                    html.Div(id='joystick-output', style={'marginTop': '6px'}),
-                ], style=centre),
-                html.Div([
-                    daq.Gauge(id='zumo-battery-gauge', label='Zumo motor battery', min=0, max=100, value=0,
-                              units='%', showCurrentValue=False, size=170, color=GAUGE_COLORS),
-                    html.Div(id='zumo-battery-text', style=value_text),
-                ], style=side),
-            ], style=row),
-            # Bottom row: measured wheel speeds on both sides of the live plot
-            html.Div([
-                html.Div([
-                    dcc.Graph(id='left-speed-meter', config={'displayModeBar': False}, style={'height': '260px'},
-                              figure=self.speed_meter_figure("Left motor", 0, 0, LEFT_COLOR)),
-                ], style=side),
-                html.Div([
-                    dcc.Graph(id='live-plot', style={'height': '320px'}),
-                ], style=centre),
-                html.Div([
-                    dcc.Graph(id='right-speed-meter', config={'displayModeBar': False}, style={'height': '260px'},
-                              figure=self.speed_meter_figure("Right motor", 0, 0, RIGHT_COLOR)),
-                ], style=side),
-            ], style=row),
+                    html.Div([
+                        daq.Joystick(id='my-joystick', label="Zumo Joystick", angle=0, size=250),
+                        html.Div(id='joystick-output', style={'marginTop': '6px'}),
+                    ], style={'textAlign': 'center'}),
+                    dcc.Graph(id='live-plot', style={'height': '300px'}),
+                ], style=half),
+            ], style={'display': 'flex', 'alignItems': 'flex-start'}),
             dcc.Interval(id='interval-component', interval=0.1*1000, n_intervals=0),
             dcc.Interval(id='battery-interval', interval=1000, n_intervals=0),
             html.Div(id='hidden-div', style={'display': 'none'})
@@ -213,10 +219,10 @@ class ZumoApp:
         fig = go.Figure(go.Indicator(
             mode="gauge+number+delta",
             value=v,
-            number={'suffix': " mm/s", 'font': {'size': 22, 'color': color}, 'valueformat': '.0f'},
+            number={'font': {'size': 24, 'color': color}, 'valueformat': '.0f'},
             delta={'reference': cmd, 'valueformat': '.0f', 'suffix': " vs cmd",
                    'increasing': {'color': '#555'}, 'decreasing': {'color': '#555'}},
-            title={'text': name, 'font': {'size': 15}},
+            title={'text': name + " (mm/s)", 'font': {'size': 15}},
             gauge={
                 'axis': {'range': [-SPEED_RANGE, SPEED_RANGE], 'tickvals': [-400, -200, 0, 200, 400]},
                 'bar': {'color': 'rgba(0,0,0,0)'},          # no fill from the minimum
