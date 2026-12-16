@@ -112,33 +112,45 @@ class ZumoApp:
                 time.sleep(0.05)
 
     def create_layout(self):
-        # Two halves:
-        #   left  = 2 x 2 meters:  Pi battery       | Zumo motor battery
-        #                          left motor speed | right motor speed
-        #   right = joystick on top, wheel speed plot below
-        # Both halves have the same height and end on the same line: the debug box (left)
-        # and the plot (right) stretch to fill whatever height is left.
-        PAGE_HEIGHT = '780px'   # fits a 900 px high browser window without scrolling
-        half = {'flex': '1', 'minWidth': '0', 'height': PAGE_HEIGHT,
-                'display': 'flex', 'flexDirection': 'column'}
+        # 2 x 2 grid (same layout as JoystickCamera.py, with the debug box in the camera's place):
+        #   top row    = debug box (4:3, like the camera feed) | joystick (centred)
+        #   bottom row = 2 x 2 meters                         | wheel speed plot
+        #                (Pi battery | Zumo battery, left | right motor speed)
+        # The top row is as tall as the debug box, so the top of the plot is on the same
+        # horizontal line as the bottom of the debug box. The bottom row is as tall as the
+        # meters, so the plot ends on the same line as the speed meters.
         cell = {'flex': '1', 'minWidth': '0', 'textAlign': 'center'}
         row = {'display': 'flex', 'alignItems': 'center'}
-        value_text = {'textAlign': 'center', 'fontSize': '14px', 'fontWeight': 'bold'}
-        meter_style = {'height': '190px'}
+        value_text = {'textAlign': 'center', 'fontSize': '13px', 'fontWeight': 'bold'}
+        meter_style = {'height': '150px'}
         self.app.layout = html.Div([
             html.Button("Close", id="close-button", style={'width': '100%'}),
             html.Div([
-                # Left half: meters
+                # Top left: debug - last raw messages from the Zumo (same size as a camera feed)
+                html.Div([
+                    html.Div("Debug - last messages from the Zumo",
+                             style={'fontSize': '12px', 'fontWeight': 'bold', 'color': '#555'}),
+                    html.Div(id='incoming-messages'),
+                ], style={'boxSizing': 'border-box', 'width': '100%', 'aspectRatio': '4 / 3', 'maxHeight': '450px',
+                          'padding': '6px 10px', 'border': '1px solid #ddd', 'borderRadius': '4px',
+                          'background': '#fafafa', 'fontFamily': 'monospace', 'fontSize': '12px',
+                          'color': '#333', 'overflow': 'hidden'}),
+                # Top right: joystick, centred in its cell
+                html.Div([
+                    daq.Joystick(id='my-joystick', angle=0, size=210),
+                    html.Div(id='joystick-output', style={'display': 'none'}),   # angle/force (hidden)
+                ], style={'display': 'flex', 'justifyContent': 'center', 'alignItems': 'center'}),
+                # Bottom left: meters
                 html.Div([
                     html.Div([
                         html.Div([
                             daq.Gauge(id='pi-battery-gauge', label='Pi battery', min=0, max=100, value=0,
-                                      units='%', showCurrentValue=False, size=160, color=GAUGE_COLORS),
+                                      units='%', showCurrentValue=False, size=110, color=GAUGE_COLORS),
                             html.Div(id='pi-battery-text', style=value_text),
                         ], style=cell),
                         html.Div([
-                            daq.Gauge(id='zumo-battery-gauge', label='Zumo motor battery', min=0, max=100, value=0,
-                                      units='%', showCurrentValue=False, size=160, color=GAUGE_COLORS),
+                            daq.Gauge(id='zumo-battery-gauge', label='Zumo battery', min=0, max=100, value=0,
+                                      units='%', showCurrentValue=False, size=110, color=GAUGE_COLORS),
                             html.Div(id='zumo-battery-text', style=value_text),
                         ], style=cell),
                     ], style=row),
@@ -152,27 +164,14 @@ class ZumoApp:
                                       figure=self.speed_meter_figure("Right motor", 0, 0, RIGHT_COLOR)),
                         ], style=cell),
                     ], style=row),
-                    # Debug: last raw messages from the Zumo
-                    html.Div([
-                        html.Div("Debug - last messages from the Zumo",
-                                 style={'fontSize': '12px', 'fontWeight': 'bold', 'color': '#555'}),
-                        html.Div(id='incoming-messages'),
-                    ], style={'flex': '1', 'minHeight': '0', 'margin': '6px 20px 0 20px', 'padding': '6px 10px',
-                              'border': '1px solid #ddd', 'borderRadius': '4px', 'background': '#fafafa',
-                              'fontFamily': 'monospace', 'fontSize': '12px', 'color': '#333',
-                              'overflow': 'hidden'}),
-                ], style=half),
-                # Right half: joystick + plot (the plot takes the remaining height)
+                ]),
+                # Bottom right: wheel speed plot. It fills its cell (absolute position) so the
+                # meters alone set the bottom row's height.
                 html.Div([
-                    html.Div([
-                        daq.Joystick(id='my-joystick', angle=0, size=210),
-                        html.Div(id='joystick-output', style={'display': 'none'}),   # angle/force (hidden)
-                    ], style={'display': 'flex', 'justifyContent': 'center', 'padding': '30px 0 10px 0'}),
-                    html.Div([
-                        dcc.Graph(id='live-plot', style={'height': '100%'}),
-                    ], style={'flex': '1', 'minHeight': '0'}),
-                ], style=half),
-            ], style={'display': 'flex', 'alignItems': 'flex-start'}),
+                    dcc.Graph(id='live-plot', style={'position': 'absolute', 'top': '0', 'bottom': '0',
+                                                     'left': '0', 'right': '0'}),
+                ], style={'position': 'relative', 'minHeight': '0'}),
+            ], style={'display': 'grid', 'gridTemplateColumns': '1fr 1fr', 'gridTemplateRows': 'auto auto'}),
             dcc.Interval(id='interval-component', interval=0.1*1000, n_intervals=0),
             dcc.Interval(id='battery-interval', interval=1000, n_intervals=0),
             dcc.Interval(id='debug-interval', interval=500, n_intervals=0),
@@ -240,19 +239,19 @@ class ZumoApp:
         fig = go.Figure(go.Indicator(
             mode="gauge+number+delta",
             value=v,
-            number={'font': {'size': 20, 'color': color}, 'valueformat': '.0f'},
-            delta={'reference': cmd, 'valueformat': '.0f', 'suffix': " vs cmd", 'font': {'size': 11},
+            number={'font': {'size': 18, 'color': color}, 'valueformat': '.0f'},
+            delta={'reference': cmd, 'valueformat': '.0f', 'suffix': " vs cmd", 'font': {'size': 10},
                    'increasing': {'color': '#555'}, 'decreasing': {'color': '#555'}},
-            title={'text': name + " (mm/s)", 'font': {'size': 15}},
+            title={'text': name + " (mm/s)", 'font': {'size': 13}},
             gauge={
                 'axis': {'range': [-SPEED_RANGE, SPEED_RANGE], 'tickvals': [-400, -200, 0, 200, 400]},
                 'bar': {'color': 'rgba(0,0,0,0)'},          # no fill from the minimum
                 'steps': [{'range': [-SPEED_RANGE, 0], 'color': '#eeeeee'},
                           {'range': [0, SPEED_RANGE], 'color': '#f7f9fc'}],
-                'threshold': {'line': {'color': color, 'width': 6}, 'thickness': 1.0,
+                'threshold': {'line': {'color': color, 'width': 5}, 'thickness': 1.0,
                               'value': max(-SPEED_RANGE, min(SPEED_RANGE, v))},
             }))
-        fig.update_layout(margin={'l': 45, 'r': 45, 't': 50, 'b': 10}, paper_bgcolor='white')
+        fig.update_layout(margin={'l': 30, 'r': 30, 't': 45, 'b': 8}, paper_bgcolor='white')
         return fig
 
     def update_speed_meters(self, _):
