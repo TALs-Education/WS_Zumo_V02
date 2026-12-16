@@ -1,0 +1,6 @@
+# Local-only archives (venv copy is 56 MB and only valid on the same OS) - kept on the PC, not on GitHub
+backup/
+# never commit a venv
+zumoPy/
+__pycache__/
+*.pyc
