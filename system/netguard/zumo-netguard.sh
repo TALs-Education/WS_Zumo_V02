@@ -48,6 +48,26 @@ fi
 
 [ -d "$DEF_DIR" ] || { log "ERROR: no defaults in $DEF_DIR (run --capture)"; exit 1; }
 CHANGED=0
+DEF_UUIDS=""
+for n in $DEFAULTS; do
+  [ -f "$DEF_DIR/$n.nmconnection" ] && DEF_UUIDS="$DEF_UUIDS $(sed -n 's/^uuid=//p' "$DEF_DIR/$n.nmconnection")"
+done
+
+# ---------- 0. netplan copies of the defaults (Trixie) ------------------
+# Raspberry Pi Imager on Trixie stores Wi-Fi as /etc/netplan/90-NM-<uuid>.yaml.
+# A netplan file with a default's UUID shadows our keyfile at every boot
+# (it appears as "netplan-wlan0-<ssid>"): move it away.
+for u in $DEF_UUIDS; do
+  for y in /etc/netplan/*.yaml; do
+    [ -f "$y" ] && grep -q "uuid: \"$u\"" "$y" || continue
+    install -d -m 700 /root/netplan_backup
+    mv "$y" /root/netplan_backup/ && log "moved netplan copy $(basename "$y") of a default profile to /root/netplan_backup"
+    for r in /run/NetworkManager/system-connections/netplan-*.nmconnection; do
+      [ -f "$r" ] && grep -qx "uuid=$u" "$r" && rm -f "$r"
+    done
+    CHANGED=1
+  done
+done
 
 # ---------- 1. default profiles ---------------------------------------
 for n in $DEFAULTS; do
@@ -73,6 +93,8 @@ done
 nmcli -t -f NAME,UUID,TYPE connection show | while IFS=: read -r name uuid type; do
   [ "$type" = "802-11-wireless" ] || continue
   case " $DEFAULTS " in *" $name "*) continue ;; esac
+  # never re-bind a copy of a default (same UUID): that would move the default itself
+  case " $DEF_UUIDS " in *" $uuid "*) continue ;; esac
   ifn=$(nmcli -g connection.interface-name connection show "$uuid" 2>/dev/null)
   if [ "$ifn" != "$USER_IF" ]; then
     log "binding user profile '$name' (was '${ifn:-any}') to $USER_IF"

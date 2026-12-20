@@ -208,6 +208,15 @@ if [ $DO_WIFI -eq 1 ]; then
       fi
     fi
     sudo test -f "$NM_DIR/$n.nmconnection" || warn "$n: no keyfile $NM_DIR/$n.nmconnection (network guard cannot protect it)"
+    # "migrate" can leave the netplan YAML behind; with the same UUID it shadows the
+    # keyfile at the next boot (and the guard would take it for a user profile). Remove it.
+    u=$(sudo sed -n 's/^uuid=//p' "$NM_DIR/$n.nmconnection" 2>/dev/null)
+    for y in /etc/netplan/*.yaml; do
+      [ -n "$u" ] && sudo grep -q "uuid: \"$u\"" "$y" 2>/dev/null || continue
+      sudo install -d -m 700 /root/netplan_backup && sudo mv "$y" /root/netplan_backup/ \
+        && ok "$n: removed netplan copy $(basename "$y") (backup in /root/netplan_backup)"
+      sudo nmcli connection reload
+    done
   done
   if nmcli -t -f NAME connection show | grep -qx "Free-TAU"; then
     sudo nmcli connection modify Free-TAU connection.interface-name wlan1 ipv4.route-metric 400 ipv4.never-default no
