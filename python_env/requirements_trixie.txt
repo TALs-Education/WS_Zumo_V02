@@ -4,8 +4,8 @@
 # restore.sh pins numpy to the system version, so pip can never replace it
 # (a pip numpy breaks the apt OpenCV / picamera2 builds).
 #
-# Unpinned until the first tested install on Trixie; then freeze the tested
-# versions into requirements_trixie.lock (restore.sh prefers the .lock file).
+# Unpinned list. The tested versions are in requirements_trixie.lock,
+# which restore.sh uses first; this file is the fallback.
 dash
 dash-daq
 plotly

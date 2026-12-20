@@ -1,0 +1,28 @@
+# zumoPy venv - TESTED package versions for Raspberry Pi OS Trixie (Debian 13, Python 3.13.5)
+# Frozen 2026-12-20 from the reference robot after all 49 example checks passed.
+# restore.sh uses this file in preference to requirements_trixie.txt.
+# System packages (apt, via --system-site-packages): numpy 2.2.4, OpenCV 4.10.0,
+# picamera2, pyserial 3.5, gpiod 2.2.0, flask 3.1.1, smbus, evdev.
+# To update: install newer versions in a test venv, run the example tests, then
+#   ~/WS_Zumo/zumoPy/bin/python -m pip freeze --local > requirements_trixie.lock
+annotated-types==0.8.0
+comm==0.2.3
+contourpy==1.4.0
+cycler==0.12.1
+dash==4.5.2
+dash_daq==0.6.0
+fonttools==4.69.1
+importlib_metadata==10.2.0
+janus==2.1.1
+kiwisolver==1.5.1
+lazy-importer==0.1.0
+matplotlib==3.11.2
+narwhals==2.31.0
+nest_asyncio==1.6.0
+plotly==7.2.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+pyparsing==3.3.4
+retrying==1.4.2
+typing-inspection==0.4.5
+typing_extensions==4.16.0
