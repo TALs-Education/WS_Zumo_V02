@@ -98,7 +98,11 @@ if [ -d "$SRC/.git" ]; then
   git -C "$SRC" clean -fdq
 else
   mkdir -p "$(dirname "$SRC")"
-  git clone --depth 1 -b "$BRANCH" "$REPO_URL" "$SRC"
+  for i in 1 2 3; do
+    rm -rf "$SRC"; git clone --depth 1 -b "$BRANCH" "$REPO_URL" "$SRC" && break
+    echo "  clone failed (try $i/3)"; sleep $((i*15))
+  done
+  [ -d "$SRC/.git" ] || { echo "  ERROR: could not download $REPO_URL - nothing was changed"; exit 1; }
 fi
 git -C "$SRC" log -1 --format='  repo version: %h  %cd  %s' --date=short
 
@@ -166,7 +170,12 @@ if [ $DO_APT -eq 1 ]; then
   done
   if [ -n "$MISSING" ]; then
     echo "  installing:$MISSING"
-    sudo apt-get update && sudo apt-get install -y $MISSING
+    sudo dpkg --configure -a
+    for i in 1 2 3; do
+      sudo apt-get -o Acquire::Retries=5 -o DPkg::Lock::Timeout=600 update \
+        && sudo apt-get -y -o Acquire::Retries=5 -o DPkg::Lock::Timeout=600 install $MISSING && break
+      echo "  apt failed (try $i/3)"; sleep $((i*15))
+    done
   else
     echo "  all required apt packages present"
   fi
@@ -192,7 +201,11 @@ done
 SYS_NUMPY=$(/usr/bin/python3 -c 'import numpy; print(numpy.__version__)' 2>/dev/null || true)
 CONSTRAINTS=$(mktemp); [ -n "$SYS_NUMPY" ] && echo "numpy==$SYS_NUMPY" > "$CONSTRAINTS"
 echo "  requirements: $(basename "$REQ")   numpy pinned to system $SYS_NUMPY"
-"$VENV/bin/python" -m pip install -r "$REQ" -c "$CONSTRAINTS"
+# retried: a Wi-Fi drop mid-download should not leave a half-built venv
+for i in 1 2 3; do
+  "$VENV/bin/python" -m pip install --retries 10 --timeout 60 -r "$REQ" -c "$CONSTRAINTS" && break
+  echo "  pip failed (try $i/3)"; sleep $((i*15))
+done
 rm -f "$CONSTRAINTS"
 
 # ---- 6. verify + alias ---------------------------------------------
