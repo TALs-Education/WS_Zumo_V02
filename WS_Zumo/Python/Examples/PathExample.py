@@ -1,5 +1,7 @@
 #!/usr/bin/python3
 import threading
+import os
+import signal
 import serial
 import time
 import json
@@ -43,7 +45,7 @@ class RobotApp:
         self.receive_thread.start()
 
         # Launch Dash
-        self.app.run_server(port=8500, host='0.0.0.0', debug=False, use_reloader=False)
+        self.app.run(port=8500, host='0.0.0.0', debug=False, use_reloader=False)
 
     def receive_data(self):
         """
@@ -216,10 +218,8 @@ class RobotApp:
             self.stop()
 
     def stop(self):
-        func = request.environ.get('werkzeug.server.shutdown')
-        if func is None:
-            raise RuntimeError('Not running with the Werkzeug Server')
-        func()
+        # Werkzeug >= 2.1 has no shutdown hook: stop like Ctrl+C (handled in main())
+        os.kill(os.getpid(), signal.SIGINT)
 
 
 def main():

@@ -33,13 +33,49 @@ def _swap(word):
     return struct.unpack("<H", struct.pack(">H", word))[0]
 
 
+class InputPin:
+    """One GPIO input on the Pi 5 header, for both libgpiod Python APIs:
+    v1 (Raspberry Pi OS Bookworm) and v2 (Trixie). The chip is found by its
+    label, because its number (/dev/gpiochipN) changes between kernels."""
+
+    def __init__(self, pin, label=GPIO_CHIP_LABEL, consumer="zumo_battery"):
+        self.pin = pin
+        if hasattr(gpiod, "request_lines"):                      # libgpiod v2
+            import glob
+            from gpiod.line import Direction
+            path = None
+            for p in sorted(glob.glob("/dev/gpiochip*")):
+                with gpiod.Chip(p) as c:
+                    if c.get_info().label == label:
+                        path = p
+                        break
+            if path is None:
+                raise OSError(f"no GPIO chip labelled {label}")
+            self._req = gpiod.request_lines(
+                path, consumer=consumer,
+                config={pin: gpiod.LineSettings(direction=Direction.INPUT)})
+            self._v2 = True
+        else:                                                    # libgpiod v1
+            chip = gpiod.Chip(label, gpiod.Chip.OPEN_BY_LABEL)
+            self._req = chip.get_line(pin)
+            self._req.request(consumer=consumer, type=gpiod.LINE_REQ_DIR_IN)
+            self._v2 = False
+
+    def value(self):
+        """1 = high, 0 = low"""
+        if self._v2:
+            from gpiod.line import Value
+            return 1 if self._req.get_value(self.pin) == Value.ACTIVE else 0
+        return self._req.get_value()
+
+    def release(self):
+        self._req.release()
+
+
 def _open_pld_line():
-    """Return the GPIO 6 line (libgpiod v1 API, Raspberry Pi OS Bookworm) or None."""
+    """Return the GPIO 6 (power OK) input, or None if it cannot be opened."""
     try:
-        chip = gpiod.Chip(GPIO_CHIP_LABEL, gpiod.Chip.OPEN_BY_LABEL)
-        line = chip.get_line(PLD_PIN)
-        line.request(consumer="zumo_battery", type=gpiod.LINE_REQ_DIR_IN)
-        return line
+        return InputPin(PLD_PIN)
     except Exception:
         return None
 
@@ -55,7 +91,7 @@ class PiBattery:
         result = {"voltage": None, "percent": None, "external_power": None}
         if self.pld is not None:
             try:
-                result["external_power"] = self.pld.get_value() == 1
+                result["external_power"] = self.pld.value() == 1
             except Exception:
                 pass
         for _ in range(3):                          # I2C can glitch: retry
