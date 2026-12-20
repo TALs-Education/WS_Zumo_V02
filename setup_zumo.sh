@@ -102,7 +102,9 @@ ensure_internet() {
 # ---------------------------------------------------------------- checks
 step "0/6 Checks  ($(date '+%F %T'))"
 [ "$(id -u)" -ne 0 ] || die "run as user pi, not root (the script uses sudo itself)"
-sudo -v || die "sudo is needed"
+# "sudo -v" asks for a password even with NOPASSWD (the sudo group rule still has one),
+# so try passwordless first: a re-run over SSH then needs no terminal
+sudo -n true 2>/dev/null || sudo -v || die "sudo is needed"
 # Lab robots: passwordless sudo for pi (as on the older Raspberry Pi OS images),
 # so admin steps (auto-shutdown, services, apt) also work unattended over SSH.
 SUDOERS=/etc/sudoers.d/010_pi-nopasswd
