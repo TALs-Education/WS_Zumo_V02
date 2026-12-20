@@ -59,6 +59,8 @@ class ZumoApp:
         # Wheel speeds (mm/s): measured by the Zumo (vL, vR) and commanded by the joystick
         self.wheel_speeds = (0.0, 0.0)
         self.wheel_commands = (0.0, 0.0)
+        self.motion_enabled = None      # reported by the Zumo ("en"): True / False / None = unknown
+        self.pending_enable = None      # virtual button A: value to send to the Zumo
 
         # Initialize Picamera2 with reduced resolution (480x360).
         self.picam2 = Picamera2()
@@ -96,6 +98,10 @@ class ZumoApp:
             # Pack velocities into JSON using keys 'vl' and 'vr'
             command = {"vl": left_velocity, "vr": right_velocity}
             msg = json.dumps(command) + "\n"
+            with self.lock:
+                enable, self.pending_enable = self.pending_enable, None
+            if enable is not None:              # virtual button A clicked in the GUI
+                msg = json.dumps({"enable": 1 if enable else 0}) + "\n" + msg
             self.ser.write(msg.encode('ascii'))
             time.sleep(0.1)
 
@@ -112,6 +118,8 @@ class ZumoApp:
                         bat = zumo_battery_from_msg(msg)
                         if bat[0] is not None:
                             self.zumo_battery = bat
+                        if "en" in msg:
+                            self.motion_enabled = bool(msg["en"])
                         if "vL" in msg and "vR" in msg:
                             self.wheel_speeds = (float(msg["vL"]), float(msg["vR"]))
                     except (ValueError, AttributeError, TypeError):
@@ -133,7 +141,12 @@ class ZumoApp:
         value_text = {'textAlign': 'center', 'fontSize': '13px', 'fontWeight': 'bold'}
         meter_style = {'height': '150px'}
         self.app.layout = html.Div([
-            html.Button("Close", id="close-button", style={'width': '100%'}),
+            html.Div([
+                # virtual button A: turns motion on/off on the Zumo (like pressing button A)
+                html.Button("Motion: ?", id="motion-button", n_clicks=0,
+                            style={'flex': '3', 'fontWeight': 'bold'}),
+                html.Button("Close", id="close-button", style={'flex': '1'}),
+            ], style={'display': 'flex', 'gap': '6px'}),
             html.Div([
                 # Top left: camera feed (keeps its 4:3 shape, at most 450 px high)
                 html.Img(id="live-image", style={'display': 'block', 'width': '100%', 'maxHeight': '450px',
@@ -219,11 +232,40 @@ class ZumoApp:
             [dash.dependencies.Input('close-button', 'n_clicks')]
         )(self.close_button_clicked)
 
+        self.app.callback(
+            dash.dependencies.Output('motion-button', 'title'),
+            [dash.dependencies.Input('motion-button', 'n_clicks')]
+        )(self.motion_button_clicked)
+
+        self.app.callback(
+            [dash.dependencies.Output('motion-button', 'children'),
+             dash.dependencies.Output('motion-button', 'style')],
+            [dash.dependencies.Input('battery-interval', 'n_intervals')]
+        )(self.update_motion_button)
+
     def update_joystick(self, angle, force):
         with self.lock:
             self.zumo_angle = angle if isinstance(angle, (int, float)) else 0
             self.zumo_speed = force if isinstance(force, (int, float)) else 0
         return [f'Angle is {angle}', html.Br(), f'Force is {force}']
+
+    def motion_button_clicked(self, n_clicks):
+        """Virtual button A: ask the Zumo to switch motion on/off."""
+        if n_clicks:
+            with self.lock:
+                self.pending_enable = not bool(self.motion_enabled)
+        return "Turns motion on/off on the Zumo, like button A"
+
+    def update_motion_button(self, _):
+        """Show the motion state the Zumo reports (button A or this GUI)."""
+        base = {'flex': '3', 'fontWeight': 'bold'}   # off = plain button, on = green
+        with self.lock:
+            en = self.motion_enabled
+        if en is None:
+            return "Motion: unknown (needs the new Teleoperate firmware)", base
+        if en:
+            return "Motion ON - click to turn off", {**base, 'background': '#2e7d32', 'color': 'white', 'border': 'none'}
+        return "Motion OFF - click to turn on", base
 
     def update_batteries(self, _):
         pi = self.pi_battery.latest

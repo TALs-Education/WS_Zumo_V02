@@ -12,10 +12,13 @@ ButtonA buttonA;             // Button to toggle motion on/off.
 UART myUART(28, 29);         // myUART on GP28 (TX) and GP29 (RX)
 
 
-// Odometry + motor battery go back to the Pi as JSON every 100 ms (see sendOdometryTask).
-// example commands:
-// {"vl":150,"vr":150}
+// Odometry + motor battery + motion state go back to the Pi as JSON every 100 ms
+// (see sendOdometryTask). Example commands:
+// {"vl":150,"vr":150}      wheel speeds (mm/s)
 // {"vl":300,"vr":300}
+// {"enable":1}             motion on  - the GUI's virtual button A
+// {"enable":0}             motion off   (button A on the Zumo still toggles it too)
+// Communication timeout: no speed command for commandTimeout ms -> motors stop.
 //-------------------------
 // Odometry Instance
 //-------------------------
@@ -30,7 +33,8 @@ int lastLeftCount  = 0;
 int desiredSpeedLeft = 0;    // Desired left wheel velocity (units as per your system, e.g., mm/s)
 int desiredSpeedRight = 0;   // Desired right wheel velocity
 unsigned long lastCommandTime = 0;  // Last valid command time (ms)
-const unsigned long commandTimeout = 1000;  // Timeout in ms
+const unsigned long commandTimeout = 500;   // Timeout in ms (the Pi sends every 100 ms)
+bool commTimedOut = false;                  // so the timeout message is printed once
 bool motionEnabled = false;  // When false, motion is disabled regardless of incoming commands
 
 //-------------------------
@@ -75,6 +79,11 @@ void pollUART() {
         if (error) {
           myUART.print("JSON Parse Error: ");
           myUART.println(error.c_str());
+        } else if (doc.containsKey("enable")) {
+          // virtual button A from the Pi (GUI): set motion on/off explicitly
+          motionEnabled = doc["enable"].as<int>() != 0;
+          Serial.print("Motion ");
+          Serial.println(motionEnabled ? "Enabled (from Pi)" : "Disabled (from Pi)");
         } else if (doc.containsKey("vl") && doc.containsKey("vr")) {
           desiredSpeedLeft = doc["vl"];
           desiredSpeedRight = doc["vr"];
@@ -139,7 +148,10 @@ void controlTask() {
         desiredSpeedRight = 0;
         intErrorLeft = 0;
         intErrorRight = 0;
-        Serial.println("Command timeout. Stopping motors.");
+        if (!commTimedOut) Serial.println("Command timeout. Stopping motors.");
+        commTimedOut = true;
+      } else {
+        commTimedOut = false;
       }
       
       // Compute PI controller for the left wheel:
@@ -218,6 +230,7 @@ void sendOdometryTask() {
     doc["vR"] = odom.v_right;
     doc["bat"] = round(batteryVoltage * 100) / 100.0;   // motor battery (V), 2 decimals
     doc["batPct"] = batteryPercent(batteryVoltage);     // motor battery (%)
+    doc["en"] = motionEnabled ? 1 : 0;                  // motion on/off (button A or the Pi)
 
     char outBuffer[256];
     size_t n = serializeJson(doc, outBuffer, sizeof(outBuffer));
