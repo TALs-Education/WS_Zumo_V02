@@ -306,9 +306,12 @@ ZUMO_REPO="${ZUMO_REPO:-$REPO_URL}" ZUMO_BRANCH="$BRANCH" bash "$DEV_REPO/restor
 
 # ---------------------------------------------------------------- 6. checks
 step "6/6 Checks"
-rpicam-hello --list-cameras 2>/dev/null | grep -E '^\s*[0-9] :' | sed 's/^/  camera: /' || true
-rpicam-hello --list-cameras 2>/dev/null | grep -qE '^\s*0 :' && ok "camera found" || warn "no camera found"
-if sudo i2cdetect -y 1 2>/dev/null | grep -q ' 36'; then ok "X1200 battery gauge at I2C 0x36"; else warn "battery gauge (I2C 0x36) not found"; fi
+# (capture first: with pipefail, "cmd | grep -q" fails when grep closes the pipe early)
+CAMS=$(rpicam-hello --list-cameras 2>/dev/null || true)
+grep -E '^\s*[0-9] :' <<<"$CAMS" | sed 's/^/  camera: /'
+grep -qE '^\s*0 :' <<<"$CAMS" && ok "camera found" || warn "no camera found"
+I2C1=$(sudo i2cdetect -y 1 2>/dev/null || true)
+if grep -q ' 36' <<<"$I2C1"; then ok "X1200 battery gauge at I2C 0x36"; else warn "battery gauge (I2C 0x36) not found"; fi
 for t in /dev/ttyAMA10 /dev/ttyAMA0; do [ -e $t ] && ok "UART $t present"; done
 UL=$("$HOME/WS_Zumo/zumoPy/bin/python" - <<'EOF' 2>/dev/null
 import serial,time
